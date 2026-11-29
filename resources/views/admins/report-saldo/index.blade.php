@@ -89,6 +89,8 @@
                         <div class="mb-0">
                             <form action="{{ route('report-saldo.export') }}" id="form-filter" method="get">
                                 <input type="text" hidden id="type" name="type" required>
+                                <input type="hidden" id="start_date" name="start_date" value="">
+                                <input type="hidden" id="end_date" name="end_date" value="">
                                 <div class="d-flex flex-wrap gap-4 align-items-end">
                                     <div>
                                         <label class="form-label">Filter Tanggal</label>
@@ -145,14 +147,14 @@
                                         <!--begin::Menu item-->
                                         <div class="menu-item px-3">
                                             <a type="button" class="menu-link btn-export px-3" data-type="xlsx">
-                                                Export as Excel
+                                                <i class="fas fa-file-excel text-success me-2 fs-6"></i> Export as Excel (.xlsx)
                                             </a>
                                         </div>
                                         <!--end::Menu item-->
                                         <!--begin::Menu item-->
                                         <div class="menu-item px-3">
                                             <a type="button" class="menu-link btn-export px-3" data-type="csv">
-                                                Export as CSV
+                                                <i class="fas fa-file-csv text-info me-2 fs-6"></i> Export as CSV (.csv)
                                             </a>
                                         </div>
                                         <!--end::Menu item-->
@@ -261,10 +263,23 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/locale/id.min.js"></script>
 <script>
     $(document).ready(function() {
+        var initialStart = moment().startOf('month');
+        var initialEnd = moment().endOf('month');
+        $('#start_date').val(initialStart.format('YYYY-MM-DD'));
+        $('#end_date').val(initialEnd.format('YYYY-MM-DD'));
+        $('#dateRange span').html(initialStart.format('D MMMM YYYY') + ' - ' + initialEnd.format('D MMMM YYYY'));
+
         let table = initializeTable();
         getTotalSaldo();
 
-        function initializeTable(start_date = '', end_date = '') {
+        function initializeTable(start_date = null, end_date = null) {
+            if (start_date !== null) {
+                $('#start_date').val(start_date);
+            }
+            if (end_date !== null) {
+                $('#end_date').val(end_date);
+            }
+
             return $('#table-saldo').DataTable({
                 processing: true,
                 serverSide: true,
@@ -275,8 +290,8 @@
                         d.outlet_id = $('#filter_outlet_id').val();
                         d.school_id = $('#filter_school_id').val();
                         d.classroom_id = $('#filter_classroom_id').val();
-                        d.start_date = start_date;
-                        d.end_date = end_date;
+                        d.start_date = $('#start_date').val();
+                        d.end_date = $('#end_date').val();
                     }
                 },
                 columns: [
@@ -388,7 +403,10 @@
             });
         }
 
-        function getTotalSaldo(start_date = '', end_date = '') {
+        function getTotalSaldo(start_date = null, end_date = null) {
+            var activeStart = start_date !== null ? start_date : $('#start_date').val();
+            var activeEnd = end_date !== null ? end_date : $('#end_date').val();
+
             $.ajax({
                 url: "{{ route('report-saldo.index') }}",
                 type: "GET",
@@ -398,8 +416,8 @@
                     outlet_id: $('#filter_outlet_id').val(),
                     school_id: $('#filter_school_id').val(),
                     classroom_id: $('#filter_classroom_id').val(),
-                    start_date: start_date,
-                    end_date: end_date
+                    start_date: activeStart,
+                    end_date: activeEnd
                 },
                 success: function(response) {
                     $('#total-topup').text('Rp. ' + response.total_topup);
@@ -409,10 +427,15 @@
             });
         }
 
-        function reloadTable(start_date = '', end_date = '') {
-            table.destroy();
-            table = initializeTable(start_date, end_date);
-            getTotalSaldo(start_date, end_date);
+        function reloadTable(start_date = null, end_date = null) {
+            if (start_date !== null) {
+                $('#start_date').val(start_date);
+            }
+            if (end_date !== null) {
+                $('#end_date').val(end_date);
+            }
+            table.ajax.reload();
+            getTotalSaldo();
         }
 
         $('#btn_tampilkan').click(function() {
@@ -427,7 +450,7 @@
         $('#filter_outlet_id, #filter_school_id').on('change', function() {
             if ($(this).attr('id') === 'filter_school_id') {
                 $('#filter_classroom_id').val('');
-                $('#filter_classroom_btn').text('Semua Kelas');
+                $('#filter_classroom_btn_text').text('Semua Kelas');
                 renderClassroomMegaMenu($(this).val());
             }
             reloadTable();
@@ -583,8 +606,8 @@
         });
 
         $('#dateRange').daterangepicker({
-            startDate: moment().startOf('month'),
-            endDate: moment().endOf('month'),
+            startDate: initialStart,
+            endDate: initialEnd,
             ranges: {
                 'Hari Ini': [moment(), moment()],
                 'Kemarin': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
@@ -599,10 +622,103 @@
             reloadTable(start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
         });
 
-        var start = moment().startOf('month');
-        var end = moment().endOf('month');
-        $('#dateRange span').html(start.format('D MMMM YYYY') + ' - ' + end.format('D MMMM YYYY'));
-        reloadTable(start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
+        // Handler Export Excel & CSV via fetch Blob + SweetAlert2
+        $('.btn-export').on('click', function(e) {
+            e.preventDefault();
+            var exportType = $(this).data('type') || 'xlsx';
+            var formatLabel = exportType === 'csv' ? 'CSV' : 'Excel';
+
+            Swal.fire({
+                title: 'Menyiapkan File ' + formatLabel + '...',
+                html: '<div class="py-2 text-muted fs-7"><i class="fas fa-spinner fa-spin me-2 text-primary"></i>Sedang mengekstrak data transaksi saldo santri sesuai filter aktif. Pengunduhan akan dimulai otomatis...</div>',
+                allowOutsideClick: false,
+                allowEscapeKey: false,
+                showConfirmButton: false,
+                didOpen: function() {
+                    Swal.showLoading();
+                }
+            });
+
+            var params = new URLSearchParams({
+                type: exportType,
+                start_date: $('#start_date').val() || '',
+                end_date: $('#end_date').val() || '',
+                outlet_id: $('#filter_outlet_id').val() || '',
+                school_id: $('#filter_school_id').val() || '',
+                classroom_id: $('#filter_classroom_id').val() || ''
+            });
+
+            var exportUrl = "{{ route('report-saldo.export') }}?" + params.toString();
+
+            fetch(exportUrl, {
+                method: 'GET',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            })
+            .then(function(response) {
+                if (!response.ok) {
+                    return response.text().then(function(text) {
+                        var errorMsg = 'Gagal mengunduh file export (' + response.status + ')';
+                        try {
+                            var json = JSON.parse(text);
+                            if (json && json.message) {
+                                errorMsg = json.message;
+                            }
+                        } catch (err) {}
+                        throw new Error(errorMsg);
+                    });
+                }
+
+                var disposition = response.headers.get('content-disposition');
+                var filename = 'laporan_saldo_santri.' + exportType;
+                if (disposition && disposition.indexOf('filename=') !== -1) {
+                    var filenameRegex = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/;
+                    var matches = filenameRegex.exec(disposition);
+                    if (matches != null && matches[1]) {
+                        filename = matches[1].replace(/['"]/g, '');
+                    }
+                }
+
+                return response.blob().then(function(blob) {
+                    return { blob: blob, filename: filename };
+                });
+            })
+            .then(function(data) {
+                var blobUrl = window.URL.createObjectURL(data.blob);
+                var a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = blobUrl;
+                a.download = data.filename;
+                document.body.appendChild(a);
+                a.click();
+                setTimeout(function() {
+                    window.URL.revokeObjectURL(blobUrl);
+                    document.body.removeChild(a);
+                }, 200);
+
+                Swal.fire({
+                    icon: 'success',
+                    title: '<span class="text-success fs-3 fw-bolder">File Berhasil Diunduh!</span>',
+                    html: '<div class="text-muted fs-7 mt-2">File <strong class="text-gray-800">' + data.filename + '</strong> telah berhasil diunduh ke perangkat Anda.</div>',
+                    confirmButtonText: 'Tutup',
+                    customClass: {
+                        confirmButton: 'btn btn-primary btn-sm'
+                    }
+                });
+            })
+            .catch(function(error) {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Gagal Export Laporan',
+                    text: error.message || 'Terjadi kesalahan saat menyiapkan file export.',
+                    confirmButtonText: 'Tutup',
+                    customClass: {
+                        confirmButton: 'btn btn-danger btn-sm'
+                    }
+                });
+            });
+        });
     });
 </script>
 @endpush
