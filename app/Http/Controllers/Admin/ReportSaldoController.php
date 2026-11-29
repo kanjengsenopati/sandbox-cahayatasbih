@@ -11,9 +11,13 @@ use App\Models\Outlet;
 use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
 use App\Exports\SaldoStudentExport;
+use App\Exports\SaldoStudentCsvExport;
 use App\Http\Controllers\Controller;
 use App\Models\Student;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Maatwebsite\Excel\Excel as ExcelWriter;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ReportSaldoController extends Controller
@@ -48,36 +52,51 @@ class ReportSaldoController extends Controller
         return response()->json(['error' => 'Invalid request type'], 400);
     }
 
-    protected function querySaldoHistory()
+    public static function buildSaldoHistoryQuery(Request $request)
     {
         return SaldoHistory::with(['student.classroom.school', 'outlet'])
             ->where('status', SaldoHistory::STATUS_SUCCESS)
-            ->when(request()->filled('outlet_id'), function ($query) {
-                $query->where('outlet_id', request()->outlet_id);
+            ->when($request->filled('outlet_id'), function ($query) use ($request) {
+                $query->where('outlet_id', $request->outlet_id);
             })
-            ->when(request()->filled('school_id'), function ($query) {
+            ->when($request->filled('school_id'), function ($query) use ($request) {
                 // Use JOIN-based filtering instead of nested whereHas for better performance
                 $studentIds = Student::join('classrooms', 'students.classroom_id', '=', 'classrooms.id')
-                    ->where('classrooms.school_id', request()->school_id)
+                    ->where('classrooms.school_id', $request->school_id)
                     ->pluck('students.id');
                 $query->whereIn('student_id', $studentIds);
             })
-            ->when(request()->filled('classroom_id'), function ($query) {
+            ->when($request->filled('classroom_id'), function ($query) use ($request) {
                 $query->whereIn('student_id',
-                    Student::where('classroom_id', request()->classroom_id)->pluck('id')
+                    Student::where('classroom_id', $request->classroom_id)->pluck('id')
                 );
             })
-            ->when(request()->filled('start_date'), function ($query) {
-                $query->whereDate('created_at', '>=', request()->start_date);
+            ->when($request->filled('start_date'), function ($query) use ($request) {
+                $query->whereDate('created_at', '>=', $request->start_date);
             })
-            ->when(request()->filled('end_date'), function ($query) {
-                $query->whereDate('created_at', '<=', request()->end_date);
+            ->when($request->filled('end_date'), function ($query) use ($request) {
+                $query->whereDate('created_at', '<=', $request->end_date);
             });
     }
 
-    protected function calculateTotals($data)
+    public static function computeAvailableBalance(Request $request): float
     {
-        $totals = (clone $data)->selectRaw("
+        return (float) Student::when($request->filled('school_id'), function ($q) use ($request) {
+                $q->whereHas('classroom', function ($c) use ($request) {
+                    $c->where('school_id', $request->school_id);
+                });
+            })
+            ->when($request->filled('classroom_id'), function ($q) use ($request) {
+                $q->where('classroom_id', $request->classroom_id);
+            })
+            ->sum('saldo');
+    }
+
+    public static function computeSummaryTotals(Request $request, $baseQuery = null): array
+    {
+        $query = $baseQuery ? (clone $baseQuery) : self::buildSaldoHistoryQuery($request);
+
+        $totals = $query->selectRaw("
             SUM(CASE WHEN type = ? AND status = ? THEN amount ELSE 0 END) as total_topup,
             SUM(CASE WHEN type IN (?, ?) AND status = ? THEN amount ELSE 0 END) as total_pengurangan
         ", [
@@ -85,26 +104,32 @@ class ReportSaldoController extends Controller
             SaldoHistory::TYPE_OUT, SaldoHistory::TYPE_WITHDRAW, SaldoHistory::STATUS_SUCCESS
         ])->first();
 
-        $saldo_tersedia = $this->calculateAvailableBalance();
+        return [
+            'total_topup' => (float) ($totals->total_topup ?? 0),
+            'total_pengurangan' => (float) ($totals->total_pengurangan ?? 0),
+            'saldo_tersedia' => self::computeAvailableBalance($request),
+        ];
+    }
+
+    protected function querySaldoHistory()
+    {
+        return self::buildSaldoHistoryQuery(request());
+    }
+
+    protected function calculateTotals($data)
+    {
+        $summary = self::computeSummaryTotals(request(), $data);
 
         return response()->json([
-            'total_topup' => number_format($totals->total_topup ?? 0, 0, ',', '.'),
-            'total_pengurangan' => number_format($totals->total_pengurangan ?? 0, 0, ',', '.'),
-            'saldo_tersedia' => number_format($saldo_tersedia, 0, ',', '.'),
+            'total_topup' => number_format($summary['total_topup'], 0, ',', '.'),
+            'total_pengurangan' => number_format($summary['total_pengurangan'], 0, ',', '.'),
+            'saldo_tersedia' => number_format($summary['saldo_tersedia'], 0, ',', '.'),
         ]);
     }
 
     protected function calculateAvailableBalance()
     {
-        return Student::when(request()->filled('school_id'), function ($q) {
-                $q->whereHas('classroom', function ($c) {
-                    $c->where('school_id', request()->school_id);
-                });
-            })
-            ->when(request()->filled('classroom_id'), function ($q) {
-                $q->where('classroom_id', request()->classroom_id);
-            })
-            ->sum('saldo');
+        return self::computeAvailableBalance(request());
     }
 
     protected function formatDataTable($data)
@@ -181,7 +206,106 @@ class ReportSaldoController extends Controller
 
     public function export(Request $request)
     {
-        return Excel::download(new SaldoStudentExport(), "Laporan Data Saldo Siswa." . $request->type);
+        if (!Auth::user()->can('Manage Laporan Saldo Santri')) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Maaf, Anda tidak memiliki akses untuk export laporan saldo santri',
+                ], 403);
+            }
+            return redirect()->back()->with('error', 'Maaf, Anda tidak memiliki akses untuk halaman tersebut');
+        }
+
+        session()->save();
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
+        try {
+            $requestedType = strtolower((string) $request->input('type', 'xlsx'));
+            $ext = in_array($requestedType, ['xlsx', 'csv'], true) ? $requestedType : 'xlsx';
+            $fileName = $this->buildExportFilename($request, $ext);
+
+            if ($ext === 'csv') {
+                return Excel::download(
+                    new SaldoStudentCsvExport($request),
+                    $fileName,
+                    ExcelWriter::CSV
+                );
+            }
+
+            return Excel::download(
+                new SaldoStudentExport($request),
+                $fileName,
+                ExcelWriter::XLSX
+            );
+        } catch (\Throwable $e) {
+            Log::error('Gagal export laporan saldo santri: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Gagal menyiapkan file export: ' . $e->getMessage(),
+                ], 500);
+            }
+
+            return redirect()->back()->with('error', 'Gagal menyiapkan file export: ' . $e->getMessage());
+        }
+    }
+
+    protected function buildExportFilename(Request $request, string $ext): string
+    {
+        $parts = ['laporan_saldo_santri'];
+
+        if ($request->filled('school_id')) {
+            $schoolName = School::where('id', $request->school_id)->value('name');
+            if ($schoolName) {
+                $parts[] = Str::slug($schoolName, '-');
+            }
+        }
+
+        if ($request->filled('classroom_id')) {
+            $classroomName = Classroom::where('id', $request->classroom_id)->value('name');
+            if ($classroomName) {
+                $parts[] = 'kelas-' . Str::slug($classroomName, '-');
+            }
+        }
+
+        if ($request->filled('outlet_id')) {
+            $outletName = Outlet::where('id', $request->outlet_id)->value('name');
+            if ($outletName) {
+                $parts[] = Str::slug($outletName, '-');
+            }
+        }
+
+        $formatDatePart = function (?string $date): ?string {
+            if (!$date || strtolower($date) === 'all') {
+                return null;
+            }
+            try {
+                return Carbon::parse($date)->locale('id')->translatedFormat('d-M-Y');
+            } catch (\Throwable $e) {
+                return preg_replace('/[^A-Za-z0-9\-]/', '-', $date);
+            }
+        };
+
+        $startFormatted = $formatDatePart($request->input('start_date'));
+        $endFormatted = $formatDatePart($request->input('end_date'));
+
+        if ($startFormatted && $endFormatted) {
+            $parts[] = ($startFormatted === $endFormatted)
+                ? $startFormatted
+                : "{$startFormatted}_sd_{$endFormatted}";
+        } elseif ($startFormatted) {
+            $parts[] = "mulai_{$startFormatted}";
+        } elseif ($endFormatted) {
+            $parts[] = "sd_{$endFormatted}";
+        } else {
+            $parts[] = 'semua_periode';
+        }
+
+        return implode('_', $parts) . '.' . $ext;
     }
 
     public function destroy($id)
