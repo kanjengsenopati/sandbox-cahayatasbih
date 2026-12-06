@@ -37,7 +37,7 @@ import { useSantri } from "@/contexts/SantriContext";
 import { SantriSwitcherTrigger } from "@/components/SantriSwitcher";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchDashboard, fetchInformations, fetchLimit, updateLimit as updateLimitApi } from "@/lib/api";
-import { resolveImageUrl, safeParseDate } from "@/lib/utils";
+import { isSaldoDeductionTransaction, resolveImageUrl, safeParseDate } from "@/lib/utils";
 import { Text } from "@/components/Text";
 import { toast } from "sonner";
 
@@ -735,14 +735,23 @@ function Dashboard() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 mt-0.5">
-                      <span
-                        className={`text-sm font-bold tabular-nums whitespace-nowrap ${
-                          isIn ? "text-emerald-600" : "text-red-600"
-                        }`}
-                      >
-                        {isIn ? "+" : "-"}
-                        {fmt(t.amount || 0)}
-                      </span>
+                      {(() => {
+                        const isSaldoOut = isSaldoDeductionTransaction(t);
+                        const amountColor = isIn
+                          ? "text-emerald-600"
+                          : isSaldoOut
+                          ? "text-red-600"
+                          : "text-primary";
+                        const prefix = isIn ? "+" : isSaldoOut ? "-" : "";
+                        return (
+                          <span
+                            className={`text-sm font-bold tabular-nums whitespace-nowrap ${amountColor}`}
+                          >
+                            {prefix}
+                            {fmt(t.amount || 0)}
+                          </span>
+                        );
+                      })()}
                       {isClickable && (
                         <ChevronRight size={14} className="text-slate-400 shrink-0" />
                       )}
