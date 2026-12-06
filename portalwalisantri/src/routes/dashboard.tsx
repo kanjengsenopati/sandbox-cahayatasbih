@@ -37,7 +37,7 @@ import { useSantri } from "@/contexts/SantriContext";
 import { SantriSwitcherTrigger } from "@/components/SantriSwitcher";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchDashboard, fetchInformations, fetchLimit, updateLimit as updateLimitApi } from "@/lib/api";
-import { isSaldoDeductionTransaction, resolveImageUrl, safeParseDate } from "@/lib/utils";
+import { getPaymentMethodBadgeClass, isSaldoDeductionTransaction, resolveImageUrl, safeParseDate } from "@/lib/utils";
 import { Text } from "@/components/Text";
 import { toast } from "sonner";
 
@@ -712,12 +712,6 @@ function Dashboard() {
                             </>
                           ) : "-"}
                         </span>
-                        {t.merchant && (
-                          <>
-                            <span className="text-border">·</span>
-                            <span className="truncate">{t.merchant}</span>
-                          </>
-                        )}
                         {t.items_count > 0 && (
                           <>
                             <span className="text-border">·</span>
@@ -734,7 +728,7 @@ function Dashboard() {
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 mt-0.5">
+                    <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
                       {(() => {
                         const isSaldoOut = isSaldoDeductionTransaction(t);
                         const amountColor = isIn
@@ -744,12 +738,23 @@ function Dashboard() {
                           : "text-primary";
                         const prefix = isIn ? "+" : isSaldoOut ? "-" : "";
                         return (
-                          <span
-                            className={`text-sm font-bold tabular-nums whitespace-nowrap ${amountColor}`}
-                          >
-                            {prefix}
-                            {fmt(t.amount || 0)}
-                          </span>
+                          <div className="flex flex-col items-end">
+                            <span
+                              className={`text-sm font-bold tabular-nums whitespace-nowrap ${amountColor}`}
+                            >
+                              {prefix}
+                              {fmt(t.amount || 0)}
+                            </span>
+                            {t.merchant && (
+                              <span
+                                className={`mt-1 px-2 py-0.5 rounded-full border text-[10px] font-bold tracking-[-0.015em] whitespace-nowrap leading-tight ${getPaymentMethodBadgeClass(
+                                  t.merchant
+                                )}`}
+                              >
+                                {t.merchant}
+                              </span>
+                            )}
+                          </div>
                         );
                       })()}
                       {isClickable && (

@@ -88,3 +88,20 @@ export function isSaldoDeductionTransaction(tx: {
   // POS / Kantin / other balance outflows deduct saldo
   return true;
 }
+
+/**
+ * Returns semantic Tailwind classes for a prominent payment method pill badge.
+ */
+export function getPaymentMethodBadgeClass(method?: string | null): string {
+  const m = String(method ?? "").toUpperCase();
+  if (m.includes("TRANSFER") || m.includes("BANK") || m.includes("VA")) {
+    return "bg-blue-50 text-blue-700 border-blue-200";
+  }
+  if (m.includes("TUNAI") || m.includes("CASH")) {
+    return "bg-teal-50 text-teal-700 border-teal-200";
+  }
+  if (m.includes("SALDO") || m.includes("BALANCE")) {
+    return "bg-rose-50 text-rose-700 border-rose-200";
+  }
+  return "bg-purple-50 text-purple-700 border-purple-200";
+}
