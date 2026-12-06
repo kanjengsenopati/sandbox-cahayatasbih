@@ -349,6 +349,8 @@ Route::group(['middleware' => ['auth']], function () {
         ->name('payment-rate.versions.store');
     Route::post('payment-rate/{id}/versions/{versionId}/apply', [PaymentRateController::class, 'applyVersion'])
         ->name('payment-rate.versions.apply');
+    Route::delete('payment-rate/{id}/versions/{versionId}', [PaymentRateController::class, 'destroyVersion'])
+        ->name('payment-rate.versions.destroy');
     Route::resource('payment-rate', PaymentRateController::class);
     Route::get('bill/download-template', [BillController::class, 'downloadTemplate'])->name('bill.download-template');
     Route::post('bill/preview-import', [BillController::class, 'previewImport'])->name('bill.preview-import');
@@ -617,6 +619,7 @@ Route::get('term-condition', [PrivacyPolicyController::class, 'termCondition'])-
 Route::get('about-us', [PrivacyPolicyController::class, 'aboutUs'])->name('about-us');
 Route::get('transaction/invoice-batch', [TransactionController::class, 'invoiceBatch'])->name('transaction.invoice.batch');
 Route::get('transaction/invoice/{id}', [TransactionController::class, 'invoice'])->name('transaction.invoice');
+Route::get('bill/{id}/receipts', [TransactionController::class, 'billReceipts'])->name('bill.receipts');
 
 Route::controller(App\Http\Controllers\User\PaymentCheckController::class)->group(function () {
     Route::get('/status-pembayaran', 'index')->name('public.spp.index');

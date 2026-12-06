@@ -93,9 +93,32 @@ class PeriodTariffManager
     }
 
     /**
+     * Resolve the monthly base amount for a PaymentRate.
+     * Note: For MONTHLY REGULAR rates, payment_rates.amount often stores the 12-month total (e.g. 6.000.000),
+     * whereas the per-month tariff is stored in payment_rate_items.amount (e.g. 500.000).
+     */
+    public static function resolveMonthlyBaseAmount(PaymentRate $rate): int
+    {
+        $items = $rate->relationLoaded('paymentRateItems')
+            ? $rate->paymentRateItems
+            : $rate->paymentRateItems()->get();
+
+        $positiveItem = $items
+            ->filter(fn ($i) => (int) ($i->amount ?? 0) > 0)
+            ->sortBy('month')
+            ->first();
+
+        if ($positiveItem) {
+            return (int) $positiveItem->amount;
+        }
+
+        return (int) $rate->amount;
+    }
+
+    /**
      * Create a new effective-period version for a PaymentRate.
      * Automatically closes the previous open-ended version (effective_to_ym = previous month)
-     * so periods remain strictly contiguous without overlap.
+     * and cleans up any future conflicting versions (>= effectiveFromYm) so periods never overlap.
      */
     public static function createVersion(
         PaymentRate $rate,
@@ -116,20 +139,21 @@ class PeriodTariffManager
             $nextVersionNumber = ($existing->max('version_number') ?? 0) + 1;
 
             // If this is the first version and effective_from_ym is mid-year (e.g. 202701),
-            // seed v1 baseline from academic year start so historical months stay documented.
+            // seed v1 baseline from academic year start using monthly base amount (NOT 12-month total).
             if ($existing->isEmpty()) {
                 $ayStart = (int) ($rate->billType?->academicYear?->start_year ?? intdiv($effectiveFromYm, 100));
                 $baselineFromYm = PaymentRateVersion::toYm($ayStart, 7);
                 if ($baselineFromYm < $effectiveFromYm) {
                     $prevYm = self::decrementYm($effectiveFromYm);
+                    $monthlyBase = self::resolveMonthlyBaseAmount($rate);
                     PaymentRateVersion::create([
                         'payment_rate_id' => $rate->id,
                         'version_number' => 1,
                         'effective_from_ym' => $baselineFromYm,
                         'effective_to_ym' => $prevYm,
-                        'base_amount' => (int) $rate->amount,
+                        'base_amount' => $monthlyBase,
                         'extra_amount' => 0,
-                        'total_amount' => (int) $rate->amount,
+                        'total_amount' => $monthlyBase,
                         'policy_mode' => PaymentRateVersion::POLICY_GRANDFATHERED,
                         'reason' => 'Baseline tarif awal siklus (auto-seeded)',
                         'created_by' => $actorId,
@@ -137,12 +161,15 @@ class PeriodTariffManager
                     $nextVersionNumber = 2;
                 }
             } else {
-                // Close any prior open-ended version whose effective_from_ym < new effective_from_ym
+                // Close any prior version whose effective_from_ym < new effective_from_ym
+                // and soft-delete any overlapping future/same-start open versions (>= effectiveFromYm)
                 $prevYm = self::decrementYm($effectiveFromYm);
                 foreach ($existing as $prev) {
                     if ($prev->effective_from_ym < $effectiveFromYm && ($prev->effective_to_ym === null || $prev->effective_to_ym >= $effectiveFromYm)) {
                         $prev->effective_to_ym = $prevYm;
                         $prev->save();
+                    } elseif ($prev->effective_from_ym >= $effectiveFromYm) {
+                        $prev->delete();
                     }
                 }
             }
@@ -183,18 +210,67 @@ class PeriodTariffManager
     }
 
     /**
+     * Safely delete an erroneous or obsolete tariff version and re-open the preceding version if needed.
+     */
+    public static function deleteVersion(PaymentRateVersion $version, ?string $actorId = null): void
+    {
+        DB::transaction(function () use ($version, $actorId) {
+            $rateId = $version->payment_rate_id;
+            $deletedFromYm = (int) $version->effective_from_ym;
+            $deletedToYm = $version->effective_to_ym;
+
+            $version->delete();
+
+            // Re-open the latest remaining version before the deleted one if it had no successor
+            $remaining = PaymentRateVersion::where('payment_rate_id', $rateId)
+                ->lockForUpdate()
+                ->orderBy('effective_from_ym')
+                ->orderBy('version_number')
+                ->get();
+
+            $latestBefore = $remaining->filter(fn ($v) => $v->effective_from_ym < $deletedFromYm)->last();
+            $nextAfter = $remaining->first(fn ($v) => $v->effective_from_ym > $deletedFromYm);
+
+            if ($latestBefore && !$nextAfter && $deletedToYm === null) {
+                $latestBefore->effective_to_ym = null;
+                $latestBefore->save();
+            } elseif ($latestBefore && $nextAfter) {
+                $latestBefore->effective_to_ym = self::decrementYm((int) $nextAfter->effective_from_ym);
+                $latestBefore->save();
+            }
+
+            TariffAuditLog::create([
+                'payment_rate_id' => $rateId,
+                'payment_rate_version_id' => $version->id,
+                'action' => 'DELETE_VERSION',
+                'is_dry_run' => false,
+                'effective_from_ym' => $deletedFromYm,
+                'metadata' => [
+                    'version_number' => $version->version_number,
+                    'total_amount' => (int) $version->total_amount,
+                ],
+                'actor_id' => $actorId,
+            ]);
+        });
+    }
+
+    /**
      * Safely apply a PaymentRateVersion to existing bills starting from effective_from_ym.
      *
      * Rules enforced:
-     * 1. PAID bills are NEVER downgraded to PARTIAL under GRANDFATHERED policy; instead they are locked (is_grandfathered = true).
-     * 2. In-flight transactions (PENDING / PENDING_PAYMENT / PENDING_CONFIRMATION) are skipped (cutover guard).
-     * 3. PARTIAL bills are skipped to preserve already-agreed installment balances.
-     * 4. Only UNPAID bills >= effective_from_ym (and <= effective_to_ym if set) are updated atomically.
+     * 1. Under POLICY_GRANDFATHERED: PAID bills are NEVER downgraded; instead locked (is_grandfathered = true).
+     * 2. Under POLICY_ADJUSTMENT: PAID bills whose paid_amount < total_amount are reopened to PARTIAL
+     *    (amount = total_amount, paid_amount untouched) while preserving 100% of historical transactions/receipts.
+     * 3. In-flight transactions (PENDING / PENDING_PAYMENT / PENDING_CONFIRMATION) are skipped (cutover guard).
+     * 4. PARTIAL bills are skipped to preserve already-agreed installment balances.
+     * 5. Only UNPAID bills >= effective_from_ym (and <= effective_to_ym if set) are updated atomically.
      *
      * @return array{
      *     is_dry_run: bool,
+     *     policy_mode: string,
      *     effective_from_ym: int,
      *     updated_unpaid_count: int,
+     *     reopened_paid_count: int,
      *     skipped_paid_count: int,
      *     skipped_inflight_count: int,
      *     skipped_partial_count: int,
@@ -204,7 +280,8 @@ class PeriodTariffManager
     public static function applyVersionToBills(
         PaymentRateVersion $version,
         bool $dryRun = true,
-        ?string $actorId = null
+        ?string $actorId = null,
+        ?string $policyOverride = null
     ): array {
         $lock = Cache::lock('tariff_apply_' . $version->payment_rate_id, 120);
         if (!$lock->get()) {
@@ -212,7 +289,11 @@ class PeriodTariffManager
         }
 
         try {
-            return DB::transaction(function () use ($version, $dryRun, $actorId) {
+            return DB::transaction(function () use ($version, $dryRun, $actorId, $policyOverride) {
+                $effectivePolicy = in_array($policyOverride, [PaymentRateVersion::POLICY_GRANDFATHERED, PaymentRateVersion::POLICY_ADJUSTMENT], true)
+                    ? $policyOverride
+                    : ($version->policy_mode ?: PaymentRateVersion::POLICY_GRANDFATHERED);
+
                 $rate = PaymentRate::with(['paymentRateItems'])->findOrFail($version->payment_rate_id);
                 $rateItemIds = $rate->paymentRateItems->pluck('id')->toArray();
 
@@ -257,16 +338,37 @@ class PeriodTariffManager
                 }
 
                 $updatedUnpaid = 0;
+                $reopenedPaid = 0;
                 $skippedPaid = 0;
                 $skippedInflight = 0;
                 $skippedPartial = 0;
                 $now = now();
 
                 foreach ($candidateBills as $bill) {
-                    // 1. Protect PAID bills (Grandfathering: immutable amount & status)
-                    if ($bill->status === Bill::STATUS_PAID || ((int) $bill->paid_amount >= (int) $bill->amount && (int) $bill->amount > 0)) {
+                    // 1. Handle PAID bills based on effective policy (GRANDFATHERED vs ADJUSTMENT)
+                    $isPaidBill = ($bill->status === Bill::STATUS_PAID)
+                        || ((int) $bill->paid_amount >= (int) $bill->amount && (int) $bill->amount > 0);
+
+                    if ($isPaidBill) {
+                        if ($effectivePolicy === PaymentRateVersion::POLICY_ADJUSTMENT && (int) $bill->paid_amount < (int) $version->total_amount) {
+                            // Opsi D (ADJUSTMENT): Reopen PAID -> PARTIAL while preserving 100% of paid_amount & transactions/receipts
+                            $reopenedPaid++;
+                            if (!$dryRun) {
+                                $bill->amount = (int) $version->total_amount;
+                                $bill->base_amount_snapshot = (int) $version->base_amount;
+                                $bill->extra_amount_snapshot = (int) $version->extra_amount;
+                                $bill->status = Bill::STATUS_PARTIAL;
+                                $bill->is_grandfathered = false;
+                                $bill->locked_at = null;
+                                $bill->payment_rate_version_id = $version->id;
+                                $bill->save();
+                            }
+                            continue;
+                        }
+
+                        // GRANDFATHERED (or already paid >= new total_amount): immutable amount & status
                         $skippedPaid++;
-                        if (!$dryRun && $version->policy_mode === PaymentRateVersion::POLICY_GRANDFATHERED && !$bill->is_grandfathered) {
+                        if (!$dryRun && $effectivePolicy === PaymentRateVersion::POLICY_GRANDFATHERED && !$bill->is_grandfathered) {
                             $bill->is_grandfathered = true;
                             $bill->base_amount_snapshot = $bill->base_amount_snapshot ?? (int) $bill->amount;
                             $bill->extra_amount_snapshot = $bill->extra_amount_snapshot ?? 0;
@@ -307,8 +409,10 @@ class PeriodTariffManager
 
                 $summary = [
                     'is_dry_run' => $dryRun,
+                    'policy_mode' => $effectivePolicy,
                     'effective_from_ym' => (int) $version->effective_from_ym,
                     'updated_unpaid_count' => $updatedUnpaid,
+                    'reopened_paid_count' => $reopenedPaid,
                     'skipped_paid_count' => $skippedPaid,
                     'skipped_inflight_count' => $skippedInflight,
                     'skipped_partial_count' => $skippedPartial,
@@ -326,6 +430,8 @@ class PeriodTariffManager
                     'skipped_inflight_count' => $skippedInflight,
                     'skipped_partial_count' => $skippedPartial,
                     'metadata' => [
+                        'policy_mode' => $effectivePolicy,
+                        'reopened_paid_count' => $reopenedPaid,
                         'total_scanned' => $candidateBills->count(),
                         'base_amount' => (int) $version->base_amount,
                         'extra_amount' => (int) $version->extra_amount,

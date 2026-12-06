@@ -192,6 +192,51 @@ class TransactionController extends Controller
         return $pdf->stream("Invoice {$data->payment_code}.pdf");
     }
 
+    /**
+     * Stream multi-slip 1/3 A4 PDF containing ALL preserved PAID transactions for a single Bill
+     * (e.g., Slip 1: original base payment + Slip 2: supplementary extra-pay settlement).
+     */
+    public function billReceipts($billId)
+    {
+        if (!auth()->user()?->can('Manage Transaksi') && !auth()->user()?->can('Manage Laporan Transaksi') && !auth()->user()?->can('Manage Tagihan') && !auth()->user()?->hasRole('Super Admin')) {
+            abort(403, 'Maaf, Anda tidak memiliki izin untuk melihat kuitansi tagihan.');
+        }
+
+        $bill = \App\Models\Bill::with('billType')->findOrFail($billId);
+        $paidTxIds = $bill->transactions()
+            ->where('transactions.status', Transaction::STATUS_PAID)
+            ->orderBy('transactions.paid_at')
+            ->orderBy('transactions.created_at')
+            ->pluck('transactions.id')
+            ->unique()
+            ->values();
+
+        if ($paidTxIds->isEmpty()) {
+            abort(404, 'Belum ada transaksi lunas untuk tagihan ini.');
+        }
+
+        $transactions = Transaction::with([
+            'student.classroom.school',
+            'transactionDetails.bill.billType.academicYear',
+            'transactionDetails.bill.academicYear',
+            'transactionDetails.saldoHistory',
+            'transactionDetails.savingHistory',
+            'paymentMethod',
+            'admin.roles',
+        ])->whereIn('id', $paidTxIds)
+            ->orderBy('paid_at')
+            ->orderBy('created_at')
+            ->get();
+
+        $data = $transactions->first();
+        $uptWaNumbers = $this->resolveUptTreasurerPhones();
+
+        $pdf = Pdf::loadView('admins.pdf.transaction-invoice', compact('data', 'transactions', 'uptWaNumbers'))
+            ->setPaper('a4', 'portrait');
+
+        return $pdf->stream("Kuitansi_{$bill->id}.pdf");
+    }
+
     public function invoiceBatch(Request $request)
     {
         if (!auth()->user()?->can('Manage Transaksi') && !auth()->user()?->can('Manage Laporan Transaksi') && !auth()->user()?->can('Manage Tagihan') && !auth()->user()?->hasRole('Super Admin')) {

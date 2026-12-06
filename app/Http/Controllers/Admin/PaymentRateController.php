@@ -936,8 +936,9 @@ class PaymentRateController extends Controller
         $rateVersions = \Illuminate\Support\Facades\Schema::hasTable('payment_rate_versions')
             ? $paymentRate->versions()->get()
             : collect();
+        $monthlyBaseAmount = \App\Services\PeriodTariffManager::resolveMonthlyBaseAmount($paymentRate);
 
-        return view('admins.payment-rate.create-edit', compact('paymentRate', 'schools', 'billType', 'classrooms', 'studentSubStatuses', 'rateVersions'));
+        return view('admins.payment-rate.create-edit', compact('paymentRate', 'schools', 'billType', 'classrooms', 'studentSubStatuses', 'rateVersions', 'monthlyBaseAmount'));
     }
 
     /**
@@ -1565,11 +1566,13 @@ class PaymentRateController extends Controller
             'effective_year'  => 'required|integer|min:2020|max:2099',
             'base_amount'     => 'required|string',
             'extra_amount'    => 'nullable|string',
+            'policy_mode'     => 'nullable|in:GRANDFATHERED,ADJUSTMENT',
             'reason'          => 'nullable|string|max:255',
         ]);
 
         $baseAmount = (int) preg_replace('/\D/', '', (string) $validated['base_amount']);
         $extraAmount = (int) preg_replace('/\D/', '', (string) ($validated['extra_amount'] ?? '0'));
+        $policyMode = $validated['policy_mode'] ?? \App\Models\PaymentRateVersion::POLICY_GRANDFATHERED;
         $effectiveFromYm = \App\Models\PaymentRateVersion::toYm((int) $validated['effective_year'], (int) $validated['effective_month']);
 
         $version = \App\Services\PeriodTariffManager::createVersion(
@@ -1577,7 +1580,7 @@ class PaymentRateController extends Controller
             $effectiveFromYm,
             $baseAmount,
             $extraAmount,
-            \App\Models\PaymentRateVersion::POLICY_GRANDFATHERED,
+            $policyMode,
             $validated['reason'] ?? null,
             auth()->id()
         );
@@ -1608,9 +1611,10 @@ class PaymentRateController extends Controller
             ->firstOrFail();
 
         $isDryRun = filter_var($request->input('dry_run', true), FILTER_VALIDATE_BOOLEAN);
+        $policyOverride = $request->input('policy_mode');
 
         try {
-            $summary = \App\Services\PeriodTariffManager::applyVersionToBills($version, $isDryRun, auth()->id());
+            $summary = \App\Services\PeriodTariffManager::applyVersionToBills($version, $isDryRun, auth()->id(), $policyOverride);
             if (!$isDryRun) {
                 \App\Services\TransactionService::flushPreloadedRatesCache();
             }
@@ -1629,6 +1633,30 @@ class PaymentRateController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+    }
+
+    /**
+     * Delete an erroneous/obsolete effective-period tariff version safely.
+     */
+    public function destroyVersion(Request $request, string $id, string $versionId)
+    {
+        $version = \App\Models\PaymentRateVersion::where('payment_rate_id', $id)
+            ->where('id', $versionId)
+            ->firstOrFail();
+
+        \App\Services\PeriodTariffManager::deleteVersion($version, auth()->id());
+        \App\Services\TransactionService::flushPreloadedRatesCache();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Versi tarif v' . $version->version_number . ' berhasil dihapus.',
+            ]);
+        }
+
+        return redirect()
+            ->route('payment-rate.edit', $id)
+            ->with('success', 'Versi tarif v' . $version->version_number . ' berhasil dihapus.');
     }
 
 }

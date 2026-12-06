@@ -281,4 +281,139 @@ class PeriodTariffManagerTest extends TestCase
         // Assert audit logs recorded (CREATE_VERSION + DRY_RUN + APPLY_VERSION)
         $this->assertSame(3, TariffAuditLog::where('payment_rate_id', $rate->id)->count());
     }
+
+    public function test_adjustment_policy_reopens_paid_bill_to_partial_while_preserving_transactions(): void
+    {
+        $billTypeId = (string) Str::uuid();
+        $classroomId = (string) Str::uuid();
+        $academicYearId = (string) Str::uuid();
+
+        $rate = PaymentRate::create([
+            'bill_type_id' => $billTypeId,
+            'amount' => 6000000, // 12-month annual total (empirical DB fact)
+            'type' => PaymentRate::TYPE_REGULAR,
+        ]);
+
+        // Monthly item stores Rp 500.000/month
+        DB::table('payment_rate_items')->insert([
+            'id' => (string) Str::uuid(),
+            'payment_rate_id' => $rate->id,
+            'month' => 1,
+            'year' => 2027,
+            'amount' => 500000,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Fix 1 check: resolveMonthlyBaseAmount must return 500.000, NOT 6.000.000
+        $this->assertSame(500000, PeriodTariffManager::resolveMonthlyBaseAmount($rate));
+
+        // Student already PAID Jan 2027 at 500.000 with preserved historical transaction
+        $paidBill = Bill::create([
+            'bill_type_id' => $billTypeId,
+            'student_id' => (string) Str::uuid(),
+            'classroom_id' => $classroomId,
+            'academic_year_id' => $academicYearId,
+            'month' => 1,
+            'year' => 2027,
+            'amount' => 500000,
+            'paid_amount' => 500000,
+            'status' => Bill::STATUS_PAID,
+            'is_grandfathered' => true,
+            'locked_at' => now(),
+        ]);
+
+        $origTxId = (string) Str::uuid();
+        DB::table('transactions')->insert([
+            'id' => $origTxId,
+            'status' => 'PAID',
+            'created_at' => now()->subMonths(5),
+            'updated_at' => now()->subMonths(5),
+        ]);
+        DB::table('transaction_details')->insert([
+            'id' => (string) Str::uuid(),
+            'transaction_id' => $origTxId,
+            'bill_id' => $paidBill->id,
+            'created_at' => now()->subMonths(5),
+            'updated_at' => now()->subMonths(5),
+        ]);
+
+        // Create ADJUSTMENT version effective Jan 2027 (+100k)
+        $version = PeriodTariffManager::createVersion(
+            $rate,
+            202701,
+            500000,
+            100000,
+            PaymentRateVersion::POLICY_ADJUSTMENT,
+            'Extra Jan 2027 (Opsi D)'
+        );
+
+        // Verify auto-seeded v1 used monthly base 500.000 (not 6.000.000)
+        $v1 = PaymentRateVersion::where('payment_rate_id', $rate->id)->where('version_number', 1)->first();
+        $this->assertNotNull($v1);
+        $this->assertSame(500000, (int) $v1->base_amount);
+
+        // Dry-run ADJUSTMENT
+        $dry = PeriodTariffManager::applyVersionToBills($version, true);
+        $this->assertSame(1, $dry['reopened_paid_count']);
+        $this->assertSame(Bill::STATUS_PAID, $paidBill->fresh()->status);
+
+        // Apply ADJUSTMENT
+        $applied = PeriodTariffManager::applyVersionToBills($version, false);
+        $this->assertSame(1, $applied['reopened_paid_count']);
+        $this->assertSame(0, $applied['skipped_paid_count']);
+
+        $fresh = $paidBill->fresh();
+        $this->assertSame(Bill::STATUS_PARTIAL, $fresh->status);
+        $this->assertSame(600000, (int) $fresh->amount);
+        $this->assertSame(500000, (int) $fresh->paid_amount);
+        $this->assertSame(100000, (int) $fresh->remaining_amount);
+        $this->assertFalse((bool) $fresh->is_grandfathered);
+        $this->assertNull($fresh->locked_at);
+
+        // Verify original historical transaction is 100% preserved
+        $this->assertSame('PAID', DB::table('transactions')->where('id', $origTxId)->value('status'));
+        $this->assertSame(1, DB::table('transaction_details')->where('transaction_id', $origTxId)->where('bill_id', $paidBill->id)->count());
+    }
+
+    public function test_anti_overlap_delete_version_and_revert_clears_grandfathering_lock(): void
+    {
+        $rate = PaymentRate::create([
+            'bill_type_id' => (string) Str::uuid(),
+            'amount' => 500000,
+            'type' => PaymentRate::TYPE_REGULAR,
+        ]);
+
+        // Create a future version Feb 2027, then create Jan 2027 -> Feb 2027 must be cleaned up (no overlap!)
+        PeriodTariffManager::createVersion($rate, 202702, 6000000, 100000);
+        $vJan = PeriodTariffManager::createVersion($rate, 202701, 500000, 100000);
+
+        $activeFeb = PeriodTariffManager::resolveBreakdownForRate($rate->fresh(), 2, 2027);
+        $this->assertSame(600000, $activeFeb['total_amount']);
+
+        // Delete vJan -> baseline v1 should reopen cleanly
+        PeriodTariffManager::deleteVersion($vJan);
+        $afterDelete = PeriodTariffManager::resolveBreakdownForRate($rate->fresh(), 2, 2027);
+        $this->assertSame(500000, $afterDelete['total_amount']);
+
+        // Fix 4: Reverting a grandfathered PAID bill to UNPAID clears is_grandfathered & locked_at
+        $bill = Bill::create([
+            'bill_type_id' => $rate->bill_type_id,
+            'student_id' => (string) Str::uuid(),
+            'classroom_id' => (string) Str::uuid(),
+            'academic_year_id' => (string) Str::uuid(),
+            'month' => 1,
+            'year' => 2027,
+            'amount' => 500000,
+            'paid_amount' => 500000,
+            'status' => Bill::STATUS_PAID,
+            'is_grandfathered' => true,
+            'locked_at' => now(),
+        ]);
+
+        $bill->update(['status' => Bill::STATUS_UNPAID, 'paid_amount' => 0]);
+        $reverted = $bill->fresh();
+        $this->assertFalse((bool) $reverted->is_grandfathered);
+        $this->assertNull($reverted->locked_at);
+    }
 }

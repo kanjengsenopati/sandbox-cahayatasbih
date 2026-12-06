@@ -518,25 +518,39 @@ class WaliDashboardController extends Controller
         
         $bill = Bill::where('student_id', $activeStudent->id)->findOrFail($id);
         
-        if ($bill->status !== Bill::STATUS_PAID) {
-            return back()->with('error', 'Kuitansi hanya tersedia untuk tagihan yang sudah lunas.');
+        if ($bill->status !== Bill::STATUS_PAID && (int) ($bill->paid_amount ?? 0) <= 0) {
+            return back()->with('error', 'Kuitansi hanya tersedia untuk tagihan yang sudah memiliki pembayaran.');
         }
 
-        $transaction = $bill->getPaidTransaction();
-        if (!$transaction) {
-             return back()->with('error', 'Data transaksi pembayaran tidak ditemukan.');
+        $paidTxIds = $bill->transactions()
+            ->where('transactions.status', Transaction::STATUS_PAID)
+            ->orderBy('transactions.paid_at')
+            ->orderBy('transactions.created_at')
+            ->pluck('transactions.id')
+            ->unique()
+            ->values();
+
+        if ($paidTxIds->isEmpty()) {
+            return back()->with('error', 'Data transaksi pembayaran tidak ditemukan.');
         }
 
-        $data = Transaction::with([
+        $transactions = Transaction::with([
             'student.classroom.school',
-            'transactionDetails.bill.billType',
+            'transactionDetails.bill.billType.academicYear',
+            'transactionDetails.bill.academicYear',
             'transactionDetails.saldoHistory',
             'transactionDetails.savingHistory',
             'paymentMethod',
-            'admin'
-        ])->findOrFail($transaction->id);
+            'admin.roles',
+        ])->whereIn('id', $paidTxIds)
+            ->orderBy('paid_at')
+            ->orderBy('created_at')
+            ->get();
 
-        $pdf = Pdf::loadView('admins.pdf.transaction-invoice', compact('data'));
+        $data = $transactions->first();
+
+        $pdf = Pdf::loadView('admins.pdf.transaction-invoice', compact('data', 'transactions'))
+            ->setPaper('a4', 'portrait');
         
         // Example: Kuitansi_SPP_Juli_2026_Ahmad.pdf
         $monthName = \Carbon\Carbon::createFromDate($bill->year, $bill->month, 1)->translatedFormat('F');

@@ -201,10 +201,25 @@ class BillController extends BaseWaliApiController
             $query->where('academic_year_id', $academicYearId);
         }
 
-        $bills = $query->orderBy('year', 'asc')
+        $rawBills = $query->orderBy('year', 'asc')
             ->orderBy('month', 'asc')
-            ->get()
-            ->map(function ($bill) {
+            ->get();
+
+        $paidTxCountsByBill = [];
+        if ($rawBills->isNotEmpty()) {
+            $paidTxCountsByBill = \Illuminate\Support\Facades\DB::table('transaction_details')
+                ->join('transactions', 'transactions.id', '=', 'transaction_details.transaction_id')
+                ->whereIn('transaction_details.bill_id', $rawBills->pluck('id')->all())
+                ->whereNull('transaction_details.deleted_at')
+                ->whereNull('transactions.deleted_at')
+                ->where('transactions.status', \App\Models\Transaction::STATUS_PAID)
+                ->selectRaw('transaction_details.bill_id, COUNT(DISTINCT transactions.id) as tx_count')
+                ->groupBy('transaction_details.bill_id')
+                ->pluck('tx_count', 'bill_id')
+                ->all();
+        }
+
+        $bills = $rawBills->map(function ($bill) use ($paidTxCountsByBill) {
                 $activeDetail = $bill->transactionDetails->first();
                 $activeTx = $activeDetail?->transaction;
                 $isPendingPayment = false;
@@ -226,6 +241,7 @@ class BillController extends BaseWaliApiController
                 $bill->setAttribute('base_amount', (int) ($bill->base_amount_snapshot ?? $bill->amount));
                 $bill->setAttribute('extra_amount', (int) ($bill->extra_amount_snapshot ?? 0));
                 $bill->setAttribute('is_grandfathered', (bool) ($bill->is_grandfathered ?? false));
+                $bill->setAttribute('paid_transactions_count', (int) ($paidTxCountsByBill[$bill->id] ?? 0));
                 return $bill;
             });
 
@@ -268,6 +284,7 @@ class BillController extends BaseWaliApiController
                     $found->setAttribute('base_amount', (int) ($breakdown['has_version'] ? $breakdown['base_amount'] : $amt));
                     $found->setAttribute('extra_amount', (int) ($breakdown['has_version'] ? $breakdown['extra_amount'] : 0));
                     $found->setAttribute('is_grandfathered', false);
+                    $found->setAttribute('paid_transactions_count', 0);
                     $found->setAttribute('is_pending_payment', false);
                     $found->setAttribute('is_pending_confirmation', false);
                     $found->setAttribute('pending_transaction_id', null);

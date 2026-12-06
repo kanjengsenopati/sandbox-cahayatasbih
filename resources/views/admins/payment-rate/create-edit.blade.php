@@ -734,11 +734,11 @@
                 <div>
                     <h3 class="card-title fw-bolder text-dark mb-1">Riwayat &amp; Jadwal Versi Tarif (Effective Period)</h3>
                     <span class="text-muted fs-7 fw-semibold">
-                        Tambahkan penyesuaian tarif mulai bulan tertentu (mis. +Rp 100.000 mulai Januari 2027) tanpa menimpa tagihan yang sudah <strong>LUNAS</strong>.
+                        Tambahkan penyesuaian tarif per bulan mulai periode tertentu (mis. +Rp 100.000 mulai Januari 2027). Pilih kebijakan <strong>GRANDFATHERED</strong> (Lunas Terkunci) atau <strong>ADJUSTMENT</strong> (Buka Lunas &rarr; Kurang Bayar Extra, riwayat transaksi asli tetap utuh).
                     </span>
                 </div>
-                <span class="badge badge-light-success fw-bold px-3 py-2">
-                    <i class="fas fa-shield-alt text-success me-1"></i> Kebijakan: Grandfathering (Lunas Terkunci)
+                <span class="badge badge-light-primary fw-bold px-3 py-2">
+                    <i class="fas fa-shield-alt text-primary me-1"></i> Mode Hybrid (Riwayat Transaksi Preserved)
                 </span>
             </div>
             <div class="card-body pt-4">
@@ -751,6 +751,7 @@
                                 <th class="px-4 py-3 text-end">Pokok</th>
                                 <th class="px-4 py-3 text-end">Extra</th>
                                 <th class="px-4 py-3 text-end">Total / Bln</th>
+                                <th class="px-4 py-3">Kebijakan Lunas</th>
                                 <th class="px-4 py-3">Alasan</th>
                                 <th class="px-4 py-3 text-end">Aksi Migrasi Aman</th>
                             </tr>
@@ -768,24 +769,40 @@
                                     {{ $rv->extra_amount > 0 ? '+Rp ' . number_format($rv->extra_amount, 0, ',', '.') : 'Rp 0' }}
                                 </td>
                                 <td class="px-4 py-3 text-end fw-bolder text-dark">Rp {{ number_format($rv->total_amount, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3">
+                                    @if(($rv->policy_mode ?? 'GRANDFATHERED') === 'ADJUSTMENT')
+                                        <span class="badge badge-light-warning fw-bold">ADJUSTMENT (Tagih Selisih)</span>
+                                    @else
+                                        <span class="badge badge-light-success fw-bold">GRANDFATHERED (Lunas Terkunci)</span>
+                                    @endif
+                                </td>
                                 <td class="px-4 py-3 text-muted">{{ $rv->reason ?? '-' }}</td>
                                 <td class="px-4 py-3 text-end text-nowrap">
                                     <button type="button"
                                         class="btn btn-sm btn-light-primary fw-bold me-1 btn-tariff-dryrun"
-                                        data-url="{{ route('payment-rate.versions.apply', [$paymentRate->id, $rv->id]) }}">
+                                        data-url="{{ route('payment-rate.versions.apply', [$paymentRate->id, $rv->id]) }}"
+                                        data-policy="{{ $rv->policy_mode ?? 'GRANDFATHERED' }}">
                                         <i class="fas fa-vial me-1"></i> Dry-Run
                                     </button>
                                     <button type="button"
-                                        class="btn btn-sm btn-primary fw-bold btn-tariff-apply"
-                                        data-url="{{ route('payment-rate.versions.apply', [$paymentRate->id, $rv->id]) }}">
+                                        class="btn btn-sm btn-primary fw-bold me-1 btn-tariff-apply"
+                                        data-url="{{ route('payment-rate.versions.apply', [$paymentRate->id, $rv->id]) }}"
+                                        data-policy="{{ $rv->policy_mode ?? 'GRANDFATHERED' }}">
                                         <i class="fas fa-check-double me-1"></i> Terapkan
                                     </button>
+                                    <form action="{{ route('payment-rate.versions.destroy', [$paymentRate->id, $rv->id]) }}" method="POST" class="d-inline" onsubmit="return confirm('Hapus versi tarif v{{ $rv->version_number }}?');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-light-danger fw-bold" title="Hapus versi tarif ini">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                 </td>
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="7" class="px-4 py-5 text-center text-muted">
-                                    Belum ada versi tarif periodik. Saat ini menggunakan tarif dasar <strong>Rp {{ number_format($paymentRate->amount, 0, ',', '.') }}/bulan</strong>.
+                                <td colspan="8" class="px-4 py-5 text-center text-muted">
+                                    Belum ada versi tarif periodik. Tarif dasar per bulan saat ini: <strong>Rp {{ number_format($monthlyBaseAmount ?? $paymentRate->amount, 0, ',', '.') }}/bulan</strong>.
                                 </td>
                             </tr>
                             @endforelse
@@ -812,19 +829,26 @@
                             <input type="text" name="effective_year" class="form-control form-control-sm form-control-solid" value="{{ ($billType->academicYear?->end_year) ?? (date('Y') + 1) }}" required />
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label fw-bold fs-7">Nominal Pokok (Rp)</label>
-                            <input type="text" name="base_amount" class="form-control form-control-sm form-control-solid input-money" value="{{ number_format($paymentRate->amount, 0, ',', '.') }}" required />
+                            <label class="form-label fw-bold fs-7">Nominal Pokok / Bln (Rp)</label>
+                            <input type="text" name="base_amount" class="form-control form-control-sm form-control-solid input-money" value="{{ number_format($monthlyBaseAmount ?? $paymentRate->amount, 0, ',', '.') }}" required />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label fw-bold fs-7">Extra / Tambahan (Rp)</label>
                             <input type="text" name="extra_amount" class="form-control form-control-sm form-control-solid input-money" value="100.000" />
                         </div>
                         <div class="col-md-2">
+                            <label class="form-label fw-bold fs-7">Kebijakan Tagihan Lunas</label>
+                            <select name="policy_mode" class="form-select form-select-sm form-select-solid" required>
+                                <option value="ADJUSTMENT">ADJUSTMENT (Tagih Selisih Extra)</option>
+                                <option value="GRANDFATHERED">GRANDFATHERED (Lunas Terkunci)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
                             <label class="form-label fw-bold fs-7">Alasan / SK</label>
                             <input type="text" name="reason" class="form-control form-control-sm form-control-solid" placeholder="Penyesuaian Jan 2027" />
                         </div>
-                        <div class="col-md-2">
-                            <button type="submit" class="btn btn-sm btn-success w-100 fw-bold">
+                        <div class="col-12 d-flex justify-content-end">
+                            <button type="submit" class="btn btn-sm btn-success fw-bold px-6">
                                 <i class="fas fa-plus me-1"></i> Simpan Versi
                             </button>
                         </div>
@@ -837,14 +861,17 @@
                 const box = document.getElementById('tariff-dryrun-result');
                 const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
 
-                async function runVersionAction(url, dryRun) {
-                    if (!dryRun && !confirm('Terapkan versi tarif ini ke tagihan UNPAID? Tagihan PAID dan transaksi transfer PENDING tetap terlindungi.')) {
+                async function runVersionAction(url, dryRun, policy) {
+                    const msg = policy === 'ADJUSTMENT'
+                        ? 'Terapkan versi tarif (ADJUSTMENT)? Tagihan UNPAID akan diperbarui & tagihan PAID yang kurang akan dibuka ke PARTIAL (selisih extra), sementara riwayat transaksi asli tetap utuh.'
+                        : 'Terapkan versi tarif (GRANDFATHERED)? Tagihan UNPAID akan diperbarui; tagihan PAID & transfer PENDING tetap terkunci aman.';
+                    if (!dryRun && !confirm(msg)) {
                         return;
                     }
                     const res = await fetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
-                        body: JSON.stringify({ dry_run: dryRun })
+                        body: JSON.stringify({ dry_run: dryRun, policy_mode: policy })
                     });
                     const data = await res.json();
                     if (box) {
@@ -852,9 +879,10 @@
                         box.classList.add(data.success ? (dryRun ? 'alert-info' : 'alert-success') : 'alert-danger');
                         if (data.success && data.summary) {
                             const s = data.summary;
-                            box.innerHTML = '<strong>' + (dryRun ? '[DRY-RUN]' : '[DITERAPKAN]') + '</strong> ' + data.message +
+                            box.innerHTML = '<strong>' + (dryRun ? '[DRY-RUN • ' : '[DITERAPKAN • ') + (s.policy_mode || policy) + ']</strong> ' + data.message +
                                 '<br>• Tagihan <code>UNPAID</code> diperbarui: <strong>' + s.updated_unpaid_count + '</strong>' +
-                                ' | Tagihan <code>PAID</code> terkunci (Grandfathered): <strong>' + s.skipped_paid_count + '</strong>' +
+                                ' | Tagihan <code>PAID</code> dibuka ke <code>PARTIAL</code> (kurang extra, riwayat utuh): <strong>' + (s.reopened_paid_count ?? 0) + '</strong>' +
+                                ' | Tagihan <code>PAID</code> terkunci: <strong>' + s.skipped_paid_count + '</strong>' +
                                 ' | Transfer <code>PENDING</code> dilewati: <strong>' + s.skipped_inflight_count + '</strong>' +
                                 ' | Cicilan <code>PARTIAL</code> dilewati: <strong>' + s.skipped_partial_count + '</strong>';
                         } else {
@@ -864,10 +892,10 @@
                 }
 
                 document.querySelectorAll('.btn-tariff-dryrun').forEach(btn => {
-                    btn.addEventListener('click', () => runVersionAction(btn.dataset.url, true));
+                    btn.addEventListener('click', () => runVersionAction(btn.dataset.url, true, btn.dataset.policy));
                 });
                 document.querySelectorAll('.btn-tariff-apply').forEach(btn => {
-                    btn.addEventListener('click', () => runVersionAction(btn.dataset.url, false));
+                    btn.addEventListener('click', () => runVersionAction(btn.dataset.url, false, btn.dataset.policy));
                 });
             });
         </script>

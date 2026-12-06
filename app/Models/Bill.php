@@ -17,6 +17,17 @@ class Bill extends Model
     const STATUS_PAID = 'PAID';
     const STATUS_PARTIAL = 'PARTIAL';
     use HasFactory, UuidTrait, SoftDeletes, GeneralTrait;
+
+    protected static function booted(): void
+    {
+        // Fix 4: Automatically clear grandfathering lock flags whenever a bill is reverted to UNPAID
+        static::updating(function (Bill $bill) {
+            if ($bill->status === self::STATUS_UNPAID && (int) ($bill->paid_amount ?? 0) === 0) {
+                $bill->is_grandfathered = false;
+                $bill->locked_at = null;
+            }
+        });
+    }
     protected $fillable = [
         'bill_type_id',
         'student_id',
