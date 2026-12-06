@@ -345,6 +345,10 @@ Route::group(['middleware' => ['auth']], function () {
         ->name('payment-rate.generate');
     Route::post('payment-rate/generate-student', [PaymentRateController::class, 'generateStudent'])
         ->name('payment-rate.generate-student');
+    Route::post('payment-rate/{id}/versions', [PaymentRateController::class, 'storeVersion'])
+        ->name('payment-rate.versions.store');
+    Route::post('payment-rate/{id}/versions/{versionId}/apply', [PaymentRateController::class, 'applyVersion'])
+        ->name('payment-rate.versions.apply');
     Route::resource('payment-rate', PaymentRateController::class);
     Route::get('bill/download-template', [BillController::class, 'downloadTemplate'])->name('bill.download-template');
     Route::post('bill/preview-import', [BillController::class, 'previewImport'])->name('bill.preview-import');

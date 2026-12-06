@@ -315,7 +315,11 @@
                             $detailPayment = $billDetail ? $billDetail->transactionDetails?->first()?->transaction : null;
                         } else {
                             $targetYearTemp = $billDetail?->year ?? ($month >= 7 ? ($bill->academicYear?->start_year ?? date('Y')) : ($bill->academicYear?->end_year ?? (date('Y') + 1)));
-                            $amount = ($billDetail !== null) ? $billDetail->amount : \App\Services\TransactionService::resolveStudentRateForBillType($student, $bill, $month, $targetYearTemp, $preloadedRates ?? null);
+                            $rateBreakdown = \App\Services\TransactionService::resolveStudentRateBreakdownForBillType($student, $bill, $month, $targetYearTemp, $preloadedRates ?? null);
+                            $amount = ($billDetail !== null) ? $billDetail->amount : ($rateBreakdown['has_version'] ? $rateBreakdown['total_amount'] : \App\Services\TransactionService::resolveStudentRateForBillType($student, $bill, $month, $targetYearTemp, $preloadedRates ?? null));
+                            $monthBaseAmount = $billDetail?->base_amount_snapshot ?? $rateBreakdown['base_amount'];
+                            $monthExtraAmount = (int) ($billDetail?->extra_amount_snapshot ?? ($billDetail !== null ? 0 : $rateBreakdown['extra_amount']));
+                            $isMonthGrandfathered = (bool) ($billDetail?->is_grandfathered ?? false);
                             
                             $isPaid = ($billDetail && $billDetail->status == 'PAID') || ($unpaidAmount == 0 && $paidAmount >= ($totalBillAmount ?? 0) && $amount > 0);
                             $remainingAmount = $isPaid ? 0 : ($billDetail ? max(0, $billDetail->amount - $billDetail->paid_amount) : $amount);
@@ -360,6 +364,21 @@
                                     <span class="fw-bolder fs-5 {{ $isPaid ? 'text-emerald-600' : ($remainingAmount > 0 ? 'text-amber-600' : 'text-slate-400') }}">
                                         Rp {{ number_format($isPaid ? ($billDetail?->paid_amount ?: ($billDetail?->amount ?? $amount)) : $remainingAmount, 0, ',', '.') }}
                                     </span>
+                                @endif
+                                @if(!$isAplikasi)
+                                    @if($isPaid && ($isMonthGrandfathered ?? false))
+                                        <div class="mt-1">
+                                            <span class="badge bg-emerald-100 text-emerald-700 fw-bold" style="font-size: 10px; background-color: #d1fae5; color: #047857;" title="Tarif lama terkunci (Grandfathered)">
+                                                Tarif Terkunci (Lunas)
+                                            </span>
+                                        </div>
+                                    @elseif(!$isPaid && ($monthExtraAmount ?? 0) > 0)
+                                        <div class="mt-1">
+                                            <span class="badge fw-bold" style="font-size: 10px; background-color: #dbeafe; color: #1d4ed8;" title="Pokok Rp {{ number_format($monthBaseAmount ?? 0, 0, ',', '.') }} + Extra Rp {{ number_format($monthExtraAmount, 0, ',', '.') }}">
+                                                Pokok {{ number_format(($monthBaseAmount ?? 0) / 1000, 0, ',', '.') }}rb + Extra {{ number_format($monthExtraAmount / 1000, 0, ',', '.') }}rb
+                                            </span>
+                                        </div>
+                                    @endif
                                 @endif
                                 @if($isPaid && $detailPayment)
                                     <div class="fs-9 text-slate-500 mt-2 pt-2 border-top border-gray-200">

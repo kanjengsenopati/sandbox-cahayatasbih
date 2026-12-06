@@ -726,6 +726,153 @@
                 <!--end::Right Column-->
             </div>
         </form>
+
+        @if(isset($paymentRate) && (($billType->type ?? '') === 'MONTHLY'))
+        <!--begin::Period Tariff Versioning Card-->
+        <div class="card shadow-sm rounded-4 border-0 mt-7" id="period-tariff-versions-card">
+            <div class="card-header border-0 pt-6 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div>
+                    <h3 class="card-title fw-bolder text-dark mb-1">Riwayat &amp; Jadwal Versi Tarif (Effective Period)</h3>
+                    <span class="text-muted fs-7 fw-semibold">
+                        Tambahkan penyesuaian tarif mulai bulan tertentu (mis. +Rp 100.000 mulai Januari 2027) tanpa menimpa tagihan yang sudah <strong>LUNAS</strong>.
+                    </span>
+                </div>
+                <span class="badge badge-light-success fw-bold px-3 py-2">
+                    <i class="fas fa-shield-alt text-success me-1"></i> Kebijakan: Grandfathering (Lunas Terkunci)
+                </span>
+            </div>
+            <div class="card-body pt-4">
+                <div class="table-responsive border rounded-3 mb-6">
+                    <table class="table table-row-bordered align-middle mb-0 fs-7">
+                        <thead class="bg-light fw-bold text-gray-700">
+                            <tr>
+                                <th class="px-4 py-3">Versi</th>
+                                <th class="px-4 py-3">Periode Berlaku</th>
+                                <th class="px-4 py-3 text-end">Pokok</th>
+                                <th class="px-4 py-3 text-end">Extra</th>
+                                <th class="px-4 py-3 text-end">Total / Bln</th>
+                                <th class="px-4 py-3">Alasan</th>
+                                <th class="px-4 py-3 text-end">Aksi Migrasi Aman</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($rateVersions ?? collect() as $rv)
+                            <tr>
+                                <td class="px-4 py-3 fw-bolder text-primary">v{{ $rv->version_number }}</td>
+                                <td class="px-4 py-3 fw-semibold">
+                                    {{ $rv->effective_from_label }} &ndash; {{ $rv->effective_to_label }}
+                                    <span class="text-muted ms-1">({{ $rv->effective_from_ym }}&ndash;{{ $rv->effective_to_ym ?? '∞' }})</span>
+                                </td>
+                                <td class="px-4 py-3 text-end">Rp {{ number_format($rv->base_amount, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3 text-end {{ $rv->extra_amount > 0 ? 'text-primary fw-bold' : 'text-muted' }}">
+                                    {{ $rv->extra_amount > 0 ? '+Rp ' . number_format($rv->extra_amount, 0, ',', '.') : 'Rp 0' }}
+                                </td>
+                                <td class="px-4 py-3 text-end fw-bolder text-dark">Rp {{ number_format($rv->total_amount, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3 text-muted">{{ $rv->reason ?? '-' }}</td>
+                                <td class="px-4 py-3 text-end text-nowrap">
+                                    <button type="button"
+                                        class="btn btn-sm btn-light-primary fw-bold me-1 btn-tariff-dryrun"
+                                        data-url="{{ route('payment-rate.versions.apply', [$paymentRate->id, $rv->id]) }}">
+                                        <i class="fas fa-vial me-1"></i> Dry-Run
+                                    </button>
+                                    <button type="button"
+                                        class="btn btn-sm btn-primary fw-bold btn-tariff-apply"
+                                        data-url="{{ route('payment-rate.versions.apply', [$paymentRate->id, $rv->id]) }}">
+                                        <i class="fas fa-check-double me-1"></i> Terapkan
+                                    </button>
+                                </td>
+                            </tr>
+                            @empty
+                            <tr>
+                                <td colspan="7" class="px-4 py-5 text-center text-muted">
+                                    Belum ada versi tarif periodik. Saat ini menggunakan tarif dasar <strong>Rp {{ number_format($paymentRate->amount, 0, ',', '.') }}/bulan</strong>.
+                                </td>
+                            </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                <div id="tariff-dryrun-result" class="alert alert-info d-none mb-6 fs-7"></div>
+
+                <form action="{{ route('payment-rate.versions.store', $paymentRate->id) }}" method="POST" class="border rounded-3 p-5 bg-light">
+                    @csrf
+                    <h5 class="fw-bolder text-dark mb-4">Tambah Jadwal Perubahan Tarif Baru</h5>
+                    <div class="row g-4 align-items-end">
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold fs-7">Mulai Bulan</label>
+                            <select name="effective_month" class="form-select form-select-sm form-select-solid" required>
+                                @foreach([1=>'Januari',2=>'Februari',3=>'Maret',4=>'April',5=>'Mei',6=>'Juni',7=>'Juli',8=>'Agustus',9=>'September',10=>'Oktober',11=>'November',12=>'Desember'] as $mNum => $mLabel)
+                                    <option value="{{ $mNum }}" {{ $mNum === 1 ? 'selected' : '' }}>{{ $mLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold fs-7">Tahun</label>
+                            <input type="text" name="effective_year" class="form-control form-control-sm form-control-solid" value="{{ ($billType->academicYear?->end_year) ?? (date('Y') + 1) }}" required />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold fs-7">Nominal Pokok (Rp)</label>
+                            <input type="text" name="base_amount" class="form-control form-control-sm form-control-solid input-money" value="{{ number_format($paymentRate->amount, 0, ',', '.') }}" required />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold fs-7">Extra / Tambahan (Rp)</label>
+                            <input type="text" name="extra_amount" class="form-control form-control-sm form-control-solid input-money" value="100.000" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold fs-7">Alasan / SK</label>
+                            <input type="text" name="reason" class="form-control form-control-sm form-control-solid" placeholder="Penyesuaian Jan 2027" />
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-sm btn-success w-100 fw-bold">
+                                <i class="fas fa-plus me-1"></i> Simpan Versi
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                const box = document.getElementById('tariff-dryrun-result');
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+
+                async function runVersionAction(url, dryRun) {
+                    if (!dryRun && !confirm('Terapkan versi tarif ini ke tagihan UNPAID? Tagihan PAID dan transaksi transfer PENDING tetap terlindungi.')) {
+                        return;
+                    }
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+                        body: JSON.stringify({ dry_run: dryRun })
+                    });
+                    const data = await res.json();
+                    if (box) {
+                        box.classList.remove('d-none', 'alert-info', 'alert-success', 'alert-danger');
+                        box.classList.add(data.success ? (dryRun ? 'alert-info' : 'alert-success') : 'alert-danger');
+                        if (data.success && data.summary) {
+                            const s = data.summary;
+                            box.innerHTML = '<strong>' + (dryRun ? '[DRY-RUN]' : '[DITERAPKAN]') + '</strong> ' + data.message +
+                                '<br>• Tagihan <code>UNPAID</code> diperbarui: <strong>' + s.updated_unpaid_count + '</strong>' +
+                                ' | Tagihan <code>PAID</code> terkunci (Grandfathered): <strong>' + s.skipped_paid_count + '</strong>' +
+                                ' | Transfer <code>PENDING</code> dilewati: <strong>' + s.skipped_inflight_count + '</strong>' +
+                                ' | Cicilan <code>PARTIAL</code> dilewati: <strong>' + s.skipped_partial_count + '</strong>';
+                        } else {
+                            box.textContent = data.message || 'Gagal memproses versi tarif.';
+                        }
+                    }
+                }
+
+                document.querySelectorAll('.btn-tariff-dryrun').forEach(btn => {
+                    btn.addEventListener('click', () => runVersionAction(btn.dataset.url, true));
+                });
+                document.querySelectorAll('.btn-tariff-apply').forEach(btn => {
+                    btn.addEventListener('click', () => runVersionAction(btn.dataset.url, false));
+                });
+            });
+        </script>
+        <!--end::Period Tariff Versioning Card-->
+        @endif
     </div>
 </div>
 @endsection

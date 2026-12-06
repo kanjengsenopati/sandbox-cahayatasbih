@@ -59,6 +59,9 @@ function BillDetail() {
       year: Number(d.year),
       amount: Number(d.remaining_amount ?? d.amount),
       originalAmount: Number(d.amount),
+      baseAmount: Number(d.base_amount ?? d.amount),
+      extraAmount: Number(d.extra_amount ?? 0),
+      isGrandfathered: !!d.is_grandfathered,
       paidAmount: Number(d.paid_amount ?? 0),
       paid: d.status === "PAID",
       isPendingConfirmation: !!d.is_pending_confirmation,
@@ -595,6 +598,16 @@ function BillDetail() {
                         <p className="text-base font-bold text-foreground tabular-nums leading-tight">{fmt(it.amount)}</p>
                         {it.paidAmount > 0 && !it.paid && (
                           <p className="text-[10px] text-muted-foreground mt-0.5">Sisa dari {fmt(it.originalAmount)}</p>
+                        )}
+                        {it.paid && it.isGrandfathered && (
+                          <p className="text-[11px] font-bold text-emerald-600 mt-0.5">
+                            Tarif Terkunci (Lunas)
+                          </p>
+                        )}
+                        {!it.paid && it.extraAmount > 0 && (
+                          <p className="text-[11px] font-bold text-blue-600 mt-0.5">
+                            Pokok {Math.round(it.baseAmount / 1000)}rb + Extra {Math.round(it.extraAmount / 1000)}rb
+                          </p>
                         )}
                       </div>
 

@@ -40,12 +40,29 @@ class TransactionService
     {
         if (self::$cachedPreloadedRates === null) {
             self::$cachedPreloadedRates = Cache::remember('preloaded_payment_rates', 3600, function () {
-                return \App\Models\PaymentRate::with(['paymentRateItems', 'paymentRateStudents', 'paymentRateClassrooms'])
+                $relations = ['paymentRateItems', 'paymentRateStudents', 'paymentRateClassrooms'];
+                try {
+                    if (\Illuminate\Support\Facades\Schema::hasTable('payment_rate_versions')) {
+                        $relations[] = 'versions';
+                    }
+                } catch (\Throwable $e) {
+                }
+
+                return \App\Models\PaymentRate::with($relations)
                     ->whereNull('deleted_at')
                     ->get();
             });
         }
         return self::$cachedPreloadedRates;
+    }
+
+    public static function flushPreloadedRatesCache(): void
+    {
+        self::$cachedPreloadedRates = null;
+        try {
+            Cache::forget('preloaded_payment_rates');
+        } catch (\Throwable $e) {
+        }
     }
 
     public static function changeStatusToPaid($transaction)
@@ -1383,10 +1400,32 @@ class TransactionService
             ?? $rate->paymentRateItems->first(fn($i) => (int)$i->month === (int)$month);
     }
 
+    public static function resolveStudentRateBreakdownForBillType($studentId, $billTypeId, $month, $year, $preloadedRates = null): array
+    {
+        $rate = self::resolveActivePaymentRate($studentId, $billTypeId, $preloadedRates);
+        if (!$rate) {
+            return [
+                'version_id' => null,
+                'base_amount' => 0,
+                'extra_amount' => 0,
+                'total_amount' => 0,
+                'policy_mode' => \App\Models\PaymentRateVersion::POLICY_GRANDFATHERED,
+                'has_version' => false,
+            ];
+        }
+
+        return \App\Services\PeriodTariffManager::resolveBreakdownForRate($rate, (int) $month, (int) $year);
+    }
+
     public static function resolveStudentRateForBillType($studentId, $billTypeId, $month, $year, $preloadedRates = null)
     {
         $rate = self::resolveActivePaymentRate($studentId, $billTypeId, $preloadedRates);
         if (!$rate) return 0;
+
+        $breakdown = \App\Services\PeriodTariffManager::resolveBreakdownForRate($rate, (int) $month, (int) $year);
+        if ($breakdown['has_version']) {
+            return (int) $breakdown['total_amount'];
+        }
 
         $item = $rate->paymentRateItems->first(fn($i) => (int)$i->month === (int)$month && (int)$i->year === (int)$year)
             ?? $rate->paymentRateItems->first(fn($i) => (int)$i->month === (int)$month);

@@ -47,12 +47,16 @@ class SyncPaymentRateBills extends Command
         }
 
         // Build query
-        $query = PaymentRate::with([
+        $withRelations = [
             'billType',
             'paymentRateItems',
             'paymentRateClassrooms.classroom',
             'paymentRateStudents',
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasTable('payment_rate_versions')) {
+            $withRelations[] = 'versions';
+        }
+        $query = PaymentRate::with($withRelations);
 
         if ($rateId) {
             $query->where('id', $rateId);
@@ -168,7 +172,8 @@ class SyncPaymentRateBills extends Command
                         $ayStart = (int) ($billType->academicYear?->start_year ?? date('Y'));
                         $ayEnd = (int) ($billType->academicYear?->end_year ?? ($ayStart + 1));
                         $billYear = ($billMonth >= 7) ? $ayStart : $ayEnd;
-                        $billAmount = $item->amount;
+                        $tariffBreakdown = \App\Services\PeriodTariffManager::resolveBreakdownForRate($paymentRate, $billMonth, $billYear);
+                        $billAmount = $tariffBreakdown['has_version'] ? $tariffBreakdown['total_amount'] : (int) $item->amount;
 
                         // Check existing bills across ANY identical bill type names for this academic year and month
                         $existingBills = DB::table('bills')
@@ -225,10 +230,13 @@ class SyncPaymentRateBills extends Command
                                     'academic_year_id'     => $billType->academic_year_id,
                                     'month'                => $billMonth,
                                     'year'                 => $billYear,
-                                    'amount'               => $billAmount,
-                                    'paid_amount'          => 0,
-                                    'status'               => \App\Models\Bill::STATUS_UNPAID,
-                                    'payment_rate_item_id' => $item->id,
+                                    'amount'                  => $billAmount,
+                                    'base_amount_snapshot'    => $tariffBreakdown['base_amount'],
+                                    'extra_amount_snapshot'   => $tariffBreakdown['extra_amount'],
+                                    'paid_amount'             => 0,
+                                    'status'                  => \App\Models\Bill::STATUS_UNPAID,
+                                    'payment_rate_item_id'    => $item->id,
+                                    'payment_rate_version_id' => $tariffBreakdown['version_id'],
                                     'created_at'           => $timestamp,
                                     'updated_at'           => $timestamp,
                                 ];
@@ -241,7 +249,39 @@ class SyncPaymentRateBills extends Command
                             if ($needsUpdate) {
                                 $paidAmount = (int) $existingBill->paid_amount;
                                 $newAmount  = (int) $billAmount;
-                                
+
+                                // HARD GUARD (Grandfathering): Never downgrade PAID bills to PARTIAL when tariff increases
+                                $isAlreadyPaid = ($existingBill->status === \App\Models\Bill::STATUS_PAID)
+                                    || ($paidAmount >= (int) $existingBill->amount && (int) $existingBill->amount > 0);
+
+                                if ($isAlreadyPaid && $tariffBreakdown['policy_mode'] === \App\Models\PaymentRateVersion::POLICY_GRANDFATHERED) {
+                                    if (!$isDryRun && !($existingBill->is_grandfathered ?? false)) {
+                                        DB::table('bills')->where('id', $existingBill->id)->update([
+                                            'is_grandfathered' => true,
+                                            'locked_at'        => $existingBill->locked_at ?? $timestamp,
+                                            'updated_at'       => $timestamp,
+                                        ]);
+                                    }
+                                    $totalSkipped++;
+                                    $this->line("    [SKIP-GRANDFATHERED] {$student->name} | Bulan {$billMonth}/{$billYear} | Lunas terkunci (Rp " . number_format($paidAmount, 0, ',', '.') . ").");
+                                    continue;
+                                }
+
+                                // CUTOVER GUARD: Skip UNPAID bills tied to in-flight pending transfer/payment transactions
+                                $hasInflightTx = DB::table('transaction_details')
+                                    ->join('transactions', 'transactions.id', '=', 'transaction_details.transaction_id')
+                                    ->where('transaction_details.bill_id', $existingBill->id)
+                                    ->whereNull('transaction_details.deleted_at')
+                                    ->whereNull('transactions.deleted_at')
+                                    ->whereIn('transactions.status', \App\Services\PeriodTariffManager::INFLIGHT_TRANSACTION_STATUSES)
+                                    ->exists();
+
+                                if ($hasInflightTx) {
+                                    $totalSkipped++;
+                                    $this->line("    [SKIP-INFLIGHT] {$student->name} | Bulan {$billMonth}/{$billYear} | Dilewati karena ada transaksi transfer menunggu konfirmasi.");
+                                    continue;
+                                }
+
                                 if ($paidAmount > 0) {
                                     // There is already a payment made on this bill
                                     if ($paidAmount >= $newAmount) {
@@ -278,11 +318,14 @@ class SyncPaymentRateBills extends Command
                                         DB::table('bills')
                                             ->where('id', $existingBill->id)
                                             ->update([
-                                                'amount'               => $newAmount,
-                                                'status'               => \App\Models\Bill::STATUS_UNPAID,
-                                                'payment_rate_item_id' => $item->id,
-                                                'classroom_id'         => $targetClassroomId,
-                                                'updated_at'           => $timestamp,
+                                                'amount'                  => $newAmount,
+                                                'base_amount_snapshot'    => $tariffBreakdown['base_amount'],
+                                                'extra_amount_snapshot'   => $tariffBreakdown['extra_amount'],
+                                                'status'                  => \App\Models\Bill::STATUS_UNPAID,
+                                                'payment_rate_item_id'    => $item->id,
+                                                'payment_rate_version_id' => $tariffBreakdown['version_id'],
+                                                'classroom_id'            => $targetClassroomId,
+                                                'updated_at'              => $timestamp,
                                             ]);
                                     }
                                     $totalUpdated++;
