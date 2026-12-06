@@ -324,7 +324,15 @@
                             $isPaid = ($billDetail && $billDetail->status == 'PAID') || ($unpaidAmount == 0 && $paidAmount >= ($totalBillAmount ?? 0) && $amount > 0);
                             $remainingAmount = $isPaid ? 0 : ($billDetail ? max(0, $billDetail->amount - $billDetail->paid_amount) : $amount);
                             $status = $isPaid ? 'PAID' : ($amount > 0 ? 'UNPAID' : 'FREE');
-                            $detailPayment = $billDetail ? $billDetail->transactionDetails?->first()?->transaction : null;
+                            $paidTransactions = $billDetail
+                                ? $billDetail->transactionDetails
+                                    ->map(fn($d) => $d->transaction)
+                                    ->filter(fn($t) => $t && $t->status === 'PAID')
+                                    ->unique('id')
+                                    ->values()
+                                : collect();
+                            $detailPayment = $paidTransactions->first() ?? ($billDetail ? $billDetail->transactionDetails?->first()?->transaction : null);
+                            $paidTxCount = $paidTransactions->count();
                         }
 
                         $modalId = "bayarKilat{$bill->id}_{$month}";
@@ -359,7 +367,15 @@
                                     <span class="fw-bolder fs-5 text-amber-600">
                                         Rp {{ number_format($remainingAmount, 0, ',', '.') }}
                                     </span>
-                                    <div class="fs-9 text-slate-400">Sisa dari Rp {{ number_format($billDetail->amount, 0, ',', '.') }}</div>
+                                    <div class="fs-9 text-slate-600">Sisa dari Rp {{ number_format($billDetail->amount, 0, ',', '.') }}</div>
+                                    <div class="fs-9 text-emerald-600 fw-bold mt-1">
+                                        Sudah Bayar: Rp {{ number_format($billDetail->paid_amount, 0, ',', '.') }}
+                                        @if(!empty($billDetail->id) && ($paidTxCount ?? 0) > 0)
+                                            <a href="{{ route('bill.receipts', $billDetail->id) }}" target="_blank" class="ms-1 text-primary text-decoration-underline" onclick="event.stopPropagation();" title="Cetak Kuitansi Pembayaran Sebelumnya">
+                                                Cetak #1
+                                            </a>
+                                        @endif
+                                    </div>
                                 @else
                                     <span class="fw-bolder fs-5 {{ $isPaid ? 'text-emerald-600' : ($remainingAmount > 0 ? 'text-amber-600' : 'text-slate-400') }}">
                                         Rp {{ number_format($isPaid ? ($billDetail?->paid_amount ?: ($billDetail?->amount ?? $amount)) : $remainingAmount, 0, ',', '.') }}
@@ -406,7 +422,18 @@
                                         <span class="badge badge-success fw-bolder px-2.5 py-1 text-white">
                                             <i class="fas fa-check-circle me-1 text-white"></i> Lunas
                                         </span>
-                                        @if(!empty($detailPayment?->id))
+                                        @if(!empty($billDetail?->id) && ($paidTxCount ?? 0) > 1)
+                                            <a href="{{ route('bill.receipts', $billDetail->id) }}"
+                                                target="_blank"
+                                                class="btn btn-sm btn-light-primary px-2 py-1 fw-bold"
+                                                style="font-size: 10px;"
+                                                data-bs-toggle="tooltip"
+                                                data-bs-placement="top"
+                                                title="Cetak Semua Kuitansi ({{ $paidTxCount }} Slip 1/3 A4)"
+                                                onclick="event.stopPropagation();">
+                                                <i class="fas fa-print fs-9 text-primary me-1"></i>{{ $paidTxCount }} Slip
+                                            </a>
+                                        @elseif(!empty($detailPayment?->id))
                                             <a href="{{ route('transaction.invoice', $detailPayment->id) }}"
                                                 target="_blank"
                                                 class="btn btn-sm btn-icon btn-light-primary w-22px h-22px"

@@ -1491,7 +1491,10 @@ class TransactionService
 
                     $existingBill = $existingBills->get($key);
                     $expectedItem = self::resolveStudentRateItemForBillType($student, $bt, $m, $y, $preloadedRates);
-                    $expectedAmount = $expectedItem ? (int) $expectedItem->amount : self::resolveStudentRateForBillType($student, $bt, $m, $y, $preloadedRates);
+                    $rateBreakdown = self::resolveStudentRateBreakdownForBillType($student, $bt, $m, $y, $preloadedRates);
+                    $expectedAmount = $rateBreakdown['has_version']
+                        ? (int) $rateBreakdown['total_amount']
+                        : ($expectedItem ? (int) $expectedItem->amount : (int) self::resolveStudentRateForBillType($student, $bt, $m, $y, $preloadedRates));
                     $expectedItemId = $expectedItem?->id;
 
                     if (!$existingBill) {
@@ -1504,9 +1507,12 @@ class TransactionService
                             'month' => $m,
                             'year' => $y,
                             'amount' => $expectedAmount,
+                            'base_amount_snapshot' => $rateBreakdown['has_version'] ? (int) $rateBreakdown['base_amount'] : $expectedAmount,
+                            'extra_amount_snapshot' => $rateBreakdown['has_version'] ? (int) $rateBreakdown['extra_amount'] : 0,
                             'paid_amount' => 0,
                             'status' => Bill::STATUS_UNPAID,
                             'payment_rate_item_id' => $expectedItemId,
+                            'payment_rate_version_id' => $rateBreakdown['version_id'],
                             'created_at' => $now,
                             'updated_at' => $now,
                         ];
@@ -1518,6 +1524,11 @@ class TransactionService
                         if ($existingBill->status === Bill::STATUS_UNPAID && $existingBill->paid_amount == 0 && ($existingBill->amount != $expectedAmount || $existingBill->payment_rate_item_id != $expectedItemId)) {
                             $updates['amount'] = $expectedAmount;
                             $updates['payment_rate_item_id'] = $expectedItemId;
+                            if ($rateBreakdown['has_version']) {
+                                $updates['base_amount_snapshot'] = (int) $rateBreakdown['base_amount'];
+                                $updates['extra_amount_snapshot'] = (int) $rateBreakdown['extra_amount'];
+                                $updates['payment_rate_version_id'] = $rateBreakdown['version_id'];
+                            }
                         }
                         if (!empty($updates)) {
                             $existingBill->update($updates);

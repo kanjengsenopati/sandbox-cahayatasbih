@@ -773,6 +773,10 @@
                                                 $groupTotal = $detailsGroup->sum(function ($d) {
                                                     return ($d->amount !== null && $d->amount > 0) ? (int) $d->amount : (int) ($d->bill?->amount ?? 0);
                                                 });
+                                                $isExtraSettlementGroup = $detailsGroup->every(function ($d) {
+                                                    $extraSnap = (int) ($d->bill?->extra_amount_snapshot ?? 0);
+                                                    return $extraSnap > 0 && (int) ($d->amount ?? 0) === $extraSnap && (int) ($d->bill?->amount ?? 0) > $extraSnap;
+                                                });
                                                 $byYear = $detailsGroup->groupBy(function ($d) {
                                                     return $d->bill?->year ?? ($d->bill?->academicYear?->name ?? '-');
                                                 })->sortKeys();
@@ -781,6 +785,9 @@
                                                 <td class="text-center" style="color: #64748B; font-weight: 600;">{{ $loop->iteration }}</td>
                                                 <td>
                                                     <span class="item-name">{{ \Illuminate\Support\Str::limit($billTypeName, 24) }}</span>
+                                                    @if ($isExtraSettlementGroup)
+                                                        <span class="item-count-badge" style="color: #1D4ED8;">• Pelunasan Extra</span>
+                                                    @endif
                                                     @if ($detailsGroup->count() > 1)
                                                         <span class="item-count-badge">({{ $detailsGroup->count() }} Bln)</span>
                                                     @endif
