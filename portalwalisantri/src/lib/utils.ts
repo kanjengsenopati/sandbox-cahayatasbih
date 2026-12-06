@@ -58,3 +58,50 @@ export function resolveImageUrl(url: string | null | undefined): string | null {
   let cleanUrl = url.startsWith('/') ? url.substring(1) : url;
   return `/file-asset?p=${encodeURIComponent(cleanUrl)}`;
 }
+
+/**
+ * Determines whether a transaction actually deducts the student's saldo (balance).
+ * Business rule:
+ * - IN / topup -> false (adds saldo, green "+Rp")
+ * - Non-saldo bill payments (Transfer, Tunai, Xendit, VA) -> false (royal purple "Rp", no "-")
+ * - Saldo deductions (POS / Kantin / Bill paid via Saldo/Balance) -> true (red "-Rp")
+ */
+export function isSaldoDeductionTransaction(tx: {
+  type?: string;
+  category?: string;
+  merchant?: string;
+  method?: string;
+  payment_method_type?: string;
+}): boolean {
+  const txType = String(tx.type ?? "").toUpperCase();
+  if (txType === "IN") return false;
+
+  const pmType = String(tx.payment_method_type ?? "").toUpperCase();
+  if (pmType === "BALANCE") return true;
+
+  const cat = String(tx.category ?? "").toUpperCase();
+  if (cat === "BILL" || cat === "SPP") {
+    const methodText = `${tx.merchant ?? ""} ${tx.method ?? ""}`.toUpperCase();
+    return methodText.includes("SALDO") || methodText.includes("BALANCE");
+  }
+
+  // POS / Kantin / other balance outflows deduct saldo
+  return true;
+}
+
+/**
+ * Returns semantic Tailwind classes for a prominent payment method pill badge.
+ */
+export function getPaymentMethodBadgeClass(method?: string | null): string {
+  const m = String(method ?? "").toUpperCase();
+  if (m.includes("TRANSFER") || m.includes("BANK") || m.includes("VA")) {
+    return "bg-blue-50 text-blue-700 border-blue-200";
+  }
+  if (m.includes("TUNAI") || m.includes("CASH")) {
+    return "bg-teal-50 text-teal-700 border-teal-200";
+  }
+  if (m.includes("SALDO") || m.includes("BALANCE")) {
+    return "bg-rose-50 text-rose-700 border-rose-200";
+  }
+  return "bg-purple-50 text-purple-700 border-purple-200";
+}

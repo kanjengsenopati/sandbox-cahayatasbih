@@ -66,6 +66,13 @@ class PaymentRate extends Model
         return $this->hasMany(PaymentRateItem::class);
     }
 
+    public function versions()
+    {
+        return $this->hasMany(PaymentRateVersion::class, 'payment_rate_id')
+            ->orderBy('effective_from_ym')
+            ->orderBy('version_number');
+    }
+
     public function bills()
     {
         // Artinya: PaymentRate punya banyak Bill, MELALUI perantara PaymentRateItem

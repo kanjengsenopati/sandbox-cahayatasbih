@@ -24,7 +24,7 @@ import {
 import { useSantri } from "@/contexts/SantriContext";
 import { useQuery } from "@tanstack/react-query";
 import { fetchSaldoHistories, fetchPosTransactions } from "@/lib/api";
-import { safeParseDate } from "@/lib/utils";
+import { getPaymentMethodBadgeClass, isSaldoDeductionTransaction, safeParseDate } from "@/lib/utils";
 
 export const Route = createFileRoute("/riwayat")({
   component: RiwayatPage,
@@ -445,15 +445,36 @@ function TxRow({ tx, open, onToggle }: { tx: Tx; open: boolean; onToggle: () => 
             {fmtTime(tx.date)}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <div className="text-right">
-            <p className={`text-sm font-bold ${isIn ? "text-emerald-600" : "text-red-600"}`}>
-              {isIn ? "+" : "-"}
-              {fmt(tx.amount)}
-            </p>
-            <p className="text-[10px] text-muted-foreground">
-              {tx.items ? `${tx.items.length} item` : tx.method ?? ""}
-            </p>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-col items-end text-right">
+            {(() => {
+              const isSaldoOut = isSaldoDeductionTransaction(tx);
+              const amountColor = isIn
+                ? "text-emerald-600"
+                : isSaldoOut
+                ? "text-red-600"
+                : "text-primary";
+              const prefix = isIn ? "+" : isSaldoOut ? "-" : "";
+              return (
+                <p className={`text-sm font-bold tabular-nums whitespace-nowrap ${amountColor}`}>
+                  {prefix}
+                  {fmt(tx.amount)}
+                </p>
+              );
+            })()}
+            {tx.items ? (
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                {`${tx.items.length} item`}
+              </p>
+            ) : tx.method ? (
+              <span
+                className={`mt-1 px-2 py-0.5 rounded-full border text-[10px] font-bold tracking-[-0.015em] whitespace-nowrap leading-tight ${getPaymentMethodBadgeClass(
+                  tx.method
+                )}`}
+              >
+                {tx.method}
+              </span>
+            ) : null}
           </div>
           {isPending ? (
             <ChevronRight size={16} className="text-slate-400 shrink-0" />

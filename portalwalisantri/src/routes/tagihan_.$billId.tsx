@@ -59,6 +59,10 @@ function BillDetail() {
       year: Number(d.year),
       amount: Number(d.remaining_amount ?? d.amount),
       originalAmount: Number(d.amount),
+      baseAmount: Number(d.base_amount ?? d.amount),
+      extraAmount: Number(d.extra_amount ?? 0),
+      isGrandfathered: !!d.is_grandfathered,
+      paidTransactionsCount: Number(d.paid_transactions_count ?? 0),
       paidAmount: Number(d.paid_amount ?? 0),
       paid: d.status === "PAID",
       isPendingConfirmation: !!d.is_pending_confirmation,
@@ -594,7 +598,28 @@ function BillDetail() {
                         )}
                         <p className="text-base font-bold text-foreground tabular-nums leading-tight">{fmt(it.amount)}</p>
                         {it.paidAmount > 0 && !it.paid && (
-                          <p className="text-[10px] text-muted-foreground mt-0.5">Sisa dari {fmt(it.originalAmount)}</p>
+                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                            <p className="text-[10px] text-muted-foreground">Sisa dari {fmt(it.originalAmount)}</p>
+                            <a
+                              href={`/ct-mobile/bill-receipt/${it.id}`}
+                              target="_blank"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold"
+                            >
+                              <Download size={10} />
+                              <span>Kuitansi #1</span>
+                            </a>
+                          </div>
+                        )}
+                        {it.paid && it.isGrandfathered && (
+                          <p className="text-[11px] font-bold text-emerald-600 mt-0.5">
+                            Tarif Terkunci (Lunas)
+                          </p>
+                        )}
+                        {!it.paid && it.extraAmount > 0 && (
+                          <p className="text-[11px] font-bold text-blue-600 mt-0.5">
+                            Pokok {Math.round(it.baseAmount / 1000)}rb + Extra {Math.round(it.extraAmount / 1000)}rb
+                          </p>
                         )}
                       </div>
 
@@ -608,7 +633,7 @@ function BillDetail() {
                             onClick={(e) => e.stopPropagation()}
                           >
                             <Download size={14} strokeWidth={3} />
-                            <span>Unduh Kuitansi</span>
+                            <span>{it.paidTransactionsCount > 1 ? `Unduh Kuitansi (${it.paidTransactionsCount} Slip)` : "Unduh Kuitansi"}</span>
                           </a>
                           <span className="px-5 py-2.5 rounded-xl bg-success text-white text-xs font-bold shadow-sm">
                             Lunas

@@ -17,6 +17,17 @@ class Bill extends Model
     const STATUS_PAID = 'PAID';
     const STATUS_PARTIAL = 'PARTIAL';
     use HasFactory, UuidTrait, SoftDeletes, GeneralTrait;
+
+    protected static function booted(): void
+    {
+        // Fix 4: Automatically clear grandfathering lock flags whenever a bill is reverted to UNPAID
+        static::updating(function (Bill $bill) {
+            if ($bill->status === self::STATUS_UNPAID && (int) ($bill->paid_amount ?? 0) === 0) {
+                $bill->is_grandfathered = false;
+                $bill->locked_at = null;
+            }
+        });
+    }
     protected $fillable = [
         'bill_type_id',
         'student_id',
@@ -24,16 +35,25 @@ class Bill extends Model
         'academic_year_id',
         'month',
         'amount',
+        'base_amount_snapshot',
+        'extra_amount_snapshot',
         'paid_amount',
         'status',
+        'is_grandfathered',
+        'locked_at',
         'year',
         'payment_rate_item_id',
+        'payment_rate_version_id',
     ];
 
     protected $casts = [
         'amount' => 'integer',
+        'base_amount_snapshot' => 'integer',
+        'extra_amount_snapshot' => 'integer',
         'paid_amount' => 'integer',
         'month' => 'integer',
+        'is_grandfathered' => 'boolean',
+        'locked_at' => 'datetime',
     ];
 
     protected $appends = [
@@ -108,9 +128,11 @@ class Bill extends Model
     {
         if ($this->status == self::STATUS_UNPAID) {
             return 'Belum Lunas';
-        } else {
-            return 'Lunas';
         }
+        if ($this->status == self::STATUS_PARTIAL) {
+            return 'Proses Bayar';
+        }
+        return 'Lunas';
     }
 
     public function transactionDetails()
@@ -168,6 +190,11 @@ class Bill extends Model
     public function paymentRateItem()
     {
         return $this->belongsTo(PaymentRateItem::class, 'payment_rate_item_id');
+    }
+
+    public function paymentRateVersion()
+    {
+        return $this->belongsTo(PaymentRateVersion::class, 'payment_rate_version_id')->withTrashed();
     }
 
     public function getPaidAmountAttribute($value)
