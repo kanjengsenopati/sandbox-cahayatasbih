@@ -933,8 +933,11 @@ class PaymentRateController extends Controller
         $classrooms = $classroomsQuery->get();
         
         $studentSubStatuses = \App\Models\StudentSubStatus::where('is_active', true)->get();
+        $rateVersions = \Illuminate\Support\Facades\Schema::hasTable('payment_rate_versions')
+            ? $paymentRate->versions()->get()
+            : collect();
 
-        return view('admins.payment-rate.create-edit', compact('paymentRate', 'schools', 'billType', 'classrooms', 'studentSubStatuses'));
+        return view('admins.payment-rate.create-edit', compact('paymentRate', 'schools', 'billType', 'classrooms', 'studentSubStatuses', 'rateVersions'));
     }
 
     /**
@@ -1550,5 +1553,82 @@ class PaymentRateController extends Controller
         }
     }
 
+    /**
+     * Store a new effective-period tariff version (e.g. +Rp 100.000 starting Jan 2027)
+     */
+    public function storeVersion(Request $request, string $id)
+    {
+        $paymentRate = PaymentRate::with('billType.academicYear')->findOrFail($id);
+
+        $validated = $request->validate([
+            'effective_month' => 'required|integer|min:1|max:12',
+            'effective_year'  => 'required|integer|min:2020|max:2099',
+            'base_amount'     => 'required|string',
+            'extra_amount'    => 'nullable|string',
+            'reason'          => 'nullable|string|max:255',
+        ]);
+
+        $baseAmount = (int) preg_replace('/\D/', '', (string) $validated['base_amount']);
+        $extraAmount = (int) preg_replace('/\D/', '', (string) ($validated['extra_amount'] ?? '0'));
+        $effectiveFromYm = \App\Models\PaymentRateVersion::toYm((int) $validated['effective_year'], (int) $validated['effective_month']);
+
+        $version = \App\Services\PeriodTariffManager::createVersion(
+            $paymentRate,
+            $effectiveFromYm,
+            $baseAmount,
+            $extraAmount,
+            \App\Models\PaymentRateVersion::POLICY_GRANDFATHERED,
+            $validated['reason'] ?? null,
+            auth()->id()
+        );
+
+        \App\Services\TransactionService::flushPreloadedRatesCache();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Versi tarif efektif berhasil ditambahkan.',
+                'version' => $version,
+            ]);
+        }
+
+        return redirect()
+            ->route('payment-rate.edit', $paymentRate->id)
+            ->with('success', 'Versi tarif efektif mulai ' . $version->effective_from_label . ' berhasil disimpan.');
+    }
+
+    /**
+     * Dry-run or apply an effective-period tariff version safely to UNPAID bills only
+     * (protects PAID bills via Grandfathering & skips in-flight PENDING transfer transactions).
+     */
+    public function applyVersion(Request $request, string $id, string $versionId)
+    {
+        $version = \App\Models\PaymentRateVersion::where('payment_rate_id', $id)
+            ->where('id', $versionId)
+            ->firstOrFail();
+
+        $isDryRun = filter_var($request->input('dry_run', true), FILTER_VALIDATE_BOOLEAN);
+
+        try {
+            $summary = \App\Services\PeriodTariffManager::applyVersionToBills($version, $isDryRun, auth()->id());
+            if (!$isDryRun) {
+                \App\Services\TransactionService::flushPreloadedRatesCache();
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => $isDryRun
+                    ? 'Simulasi Dry-Run selesai. Tidak ada data yang diubah.'
+                    : 'Versi tarif berhasil diterapkan secara aman.',
+                'summary' => $summary,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Apply PaymentRateVersion Error: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
 
 }

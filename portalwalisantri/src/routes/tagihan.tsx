@@ -54,6 +54,8 @@ function Tagihan() {
       due: b.due_date ? `Jatuh tempo: ${safeParseDate(b.due_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}` : "",
       payments: b.payments || [],
       payment_input_type: b.payment_input_type || "FIXED",
+      hasPeriodAdjustment: !!b.has_period_adjustment,
+      hasGrandfathered: !!b.has_grandfathered,
     }));
   }, [billsData]);
 
@@ -303,6 +305,16 @@ function BillCard({ bill }: { bill: any }) {
             <p className="text-base font-extrabold text-foreground tracking-tight mt-1">
               {fmtIDR(bill.total)}
             </p>
+            {isPaid && bill.hasGrandfathered && (
+              <p className="text-[11px] font-bold text-emerald-600 mt-0.5">
+                Tarif lama terkunci (Lunas)
+              </p>
+            )}
+            {!isPaid && bill.hasPeriodAdjustment && (
+              <p className="text-[11px] font-bold text-primary mt-0.5">
+                Termasuk penyesuaian tarif efektif
+              </p>
+            )}
             {!isPaid && bill.due && (
               <p className="text-[10px] text-muted-foreground mt-0.5">{bill.due}</p>
             )}
