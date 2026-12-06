@@ -136,10 +136,16 @@ class PeriodTariffManager
                 ->orderBy('version_number')
                 ->get();
 
-            $nextVersionNumber = ($existing->max('version_number') ?? 0) + 1;
+            // Must include soft-deleted rows so version_number never collides with uq_payment_rate_versions_rate_ver
+            $maxVersionEver = (int) (PaymentRateVersion::withTrashed()
+                ->where('payment_rate_id', $rate->id)
+                ->lockForUpdate()
+                ->max('version_number') ?? 0);
 
-            // If this is the first version and effective_from_ym is mid-year (e.g. 202701),
-            // seed v1 baseline from academic year start using monthly base amount (NOT 12-month total).
+            $nextVersionNumber = $maxVersionEver + 1;
+
+            // If there are no active versions and effective_from_ym is mid-year (e.g. 202701),
+            // seed baseline from academic year start using monthly base amount (NOT 12-month total).
             if ($existing->isEmpty()) {
                 $ayStart = (int) ($rate->billType?->academicYear?->start_year ?? intdiv($effectiveFromYm, 100));
                 $baselineFromYm = PaymentRateVersion::toYm($ayStart, 7);
@@ -148,7 +154,7 @@ class PeriodTariffManager
                     $monthlyBase = self::resolveMonthlyBaseAmount($rate);
                     PaymentRateVersion::create([
                         'payment_rate_id' => $rate->id,
-                        'version_number' => 1,
+                        'version_number' => $nextVersionNumber,
                         'effective_from_ym' => $baselineFromYm,
                         'effective_to_ym' => $prevYm,
                         'base_amount' => $monthlyBase,
@@ -158,7 +164,7 @@ class PeriodTariffManager
                         'reason' => 'Baseline tarif awal siklus (auto-seeded)',
                         'created_by' => $actorId,
                     ]);
-                    $nextVersionNumber = 2;
+                    $nextVersionNumber++;
                 }
             } else {
                 // Close any prior version whose effective_from_ym < new effective_from_ym

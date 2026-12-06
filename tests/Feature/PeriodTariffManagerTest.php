@@ -396,6 +396,14 @@ class PeriodTariffManagerTest extends TestCase
         $afterDelete = PeriodTariffManager::resolveBreakdownForRate($rate->fresh(), 2, 2027);
         $this->assertSame(500000, $afterDelete['total_amount']);
 
+        // Regression test (MySQL 1062): delete ALL active versions, then recreate -> must increment version_number past soft-deleted rows
+        foreach (PaymentRateVersion::where('payment_rate_id', $rate->id)->get() as $v) {
+            PeriodTariffManager::deleteVersion($v);
+        }
+        $vRecreated = PeriodTariffManager::createVersion($rate, 202701, 500000, 100000, PaymentRateVersion::POLICY_ADJUSTMENT);
+        $this->assertGreaterThan(2, (int) $vRecreated->version_number);
+        $this->assertSame(600000, PeriodTariffManager::resolveBreakdownForRate($rate->fresh(), 1, 2027)['total_amount']);
+
         // Fix 4: Reverting a grandfathered PAID bill to UNPAID clears is_grandfathered & locked_at
         $bill = Bill::create([
             'bill_type_id' => $rate->bill_type_id,
