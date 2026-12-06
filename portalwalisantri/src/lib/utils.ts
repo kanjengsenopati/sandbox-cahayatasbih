@@ -58,3 +58,33 @@ export function resolveImageUrl(url: string | null | undefined): string | null {
   let cleanUrl = url.startsWith('/') ? url.substring(1) : url;
   return `/file-asset?p=${encodeURIComponent(cleanUrl)}`;
 }
+
+/**
+ * Determines whether a transaction actually deducts the student's saldo (balance).
+ * Business rule:
+ * - IN / topup -> false (adds saldo, green "+Rp")
+ * - Non-saldo bill payments (Transfer, Tunai, Xendit, VA) -> false (royal purple "Rp", no "-")
+ * - Saldo deductions (POS / Kantin / Bill paid via Saldo/Balance) -> true (red "-Rp")
+ */
+export function isSaldoDeductionTransaction(tx: {
+  type?: string;
+  category?: string;
+  merchant?: string;
+  method?: string;
+  payment_method_type?: string;
+}): boolean {
+  const txType = String(tx.type ?? "").toUpperCase();
+  if (txType === "IN") return false;
+
+  const pmType = String(tx.payment_method_type ?? "").toUpperCase();
+  if (pmType === "BALANCE") return true;
+
+  const cat = String(tx.category ?? "").toUpperCase();
+  if (cat === "BILL" || cat === "SPP") {
+    const methodText = `${tx.merchant ?? ""} ${tx.method ?? ""}`.toUpperCase();
+    return methodText.includes("SALDO") || methodText.includes("BALANCE");
+  }
+
+  // POS / Kantin / other balance outflows deduct saldo
+  return true;
+}

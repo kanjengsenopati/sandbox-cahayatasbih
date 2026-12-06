@@ -24,7 +24,7 @@ import {
 import { useSantri } from "@/contexts/SantriContext";
 import { useQuery } from "@tanstack/react-query";
 import { fetchSaldoHistories, fetchPosTransactions } from "@/lib/api";
-import { safeParseDate } from "@/lib/utils";
+import { isSaldoDeductionTransaction, safeParseDate } from "@/lib/utils";
 
 export const Route = createFileRoute("/riwayat")({
   component: RiwayatPage,
@@ -447,10 +447,21 @@ function TxRow({ tx, open, onToggle }: { tx: Tx; open: boolean; onToggle: () => 
         </div>
         <div className="flex items-center gap-1.5">
           <div className="text-right">
-            <p className={`text-sm font-bold ${isIn ? "text-emerald-600" : "text-red-600"}`}>
-              {isIn ? "+" : "-"}
-              {fmt(tx.amount)}
-            </p>
+            {(() => {
+              const isSaldoOut = isSaldoDeductionTransaction(tx);
+              const amountColor = isIn
+                ? "text-emerald-600"
+                : isSaldoOut
+                ? "text-red-600"
+                : "text-primary";
+              const prefix = isIn ? "+" : isSaldoOut ? "-" : "";
+              return (
+                <p className={`text-sm font-bold tabular-nums ${amountColor}`}>
+                  {prefix}
+                  {fmt(tx.amount)}
+                </p>
+              );
+            })()}
             <p className="text-[10px] text-muted-foreground">
               {tx.items ? `${tx.items.length} item` : tx.method ?? ""}
             </p>
