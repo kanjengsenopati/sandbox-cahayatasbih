@@ -141,6 +141,14 @@
         .psb-row { cursor: pointer; transition: background-color 0.15s ease; }
         .psb-row:hover { background-color: #f8fafc; }
         .psb-row.is-expanded { background-color: #f8fafc; }
+        .psb-table thead th:first-child,
+        .psb-table tbody tr.psb-row td:first-child {
+            padding-left: 1.5rem !important;
+        }
+        .psb-table thead th:last-child,
+        .psb-table tbody tr.psb-row td:last-child {
+            padding-right: 1.5rem !important;
+        }
         .psb-expand-chevron { transition: transform 0.2s ease; }
         .psb-row.is-expanded .psb-expand-chevron { transform: rotate(180deg); }
         .psb-detail-row > td {
