@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Models\AcademicYear;
 use App\Models\Ppdb;
 use App\Models\School;
 use App\Models\PpdbType;
@@ -83,36 +84,90 @@ class PpdbController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
         if (!Auth::user()->can('Manage PPDB')) {
             return redirect()->back()->with('error', 'Maaf, Anda tidak memiliki akses untuk halaman tersebut');
         }
-        if (request()->ajax()) {
+        $ppdb = Ppdb::with(['school', 'academicYear'])->findOrFail($id);
+
+        if ($request->ajax()) {
             session()->save();
-            $data = PpdbRegistration::with(['ppdb', 'ppdbStudents'])->where('ppdb_id', $id)->latest();
-            return DataTables::of($data)
-                ->addColumn('student_name', function ($data) {
-                    return $data->ppdbStudents->first()->name ?? '-';
+            $query = PpdbRegistration::with(['track.ppdbWave.academicYear', 'track.school', 'user'])
+                ->whereHas('track', function ($q) use ($ppdb) {
+                    $q->where('school_id', $ppdb->school_id);
                 })
-                ->addColumn('gender', function ($data) {
-                    $gender = $data->ppdbStudents->first()->gender ?? '-';
-                    return $gender == 'L' ? 'Laki-laki' : 'Perempuan';
+                ->latest();
+
+            if ($request->filled('academic_year_id')) {
+                $academicYearId = $request->academic_year_id;
+                $query->whereHas('track.ppdbWave', function ($q) use ($academicYearId) {
+                    $q->where('academic_year_id', $academicYearId);
+                });
+            }
+
+            return DataTables::of($query)
+                ->addColumn('no_reg', function ($row) {
+                    return e($row->registration_code ?? '-');
                 })
-                ->addColumn('origin_school', function ($data) {
-                    return $data->ppdbStudents?->first()?->origin_school ?? '-';
+                ->addColumn('student_name', function ($row) {
+                    return e($row->name ?? '-');
                 })
-                ->addColumn('action', function ($data) {
-                    $actionPay = route('ppdb-registration.show', $data->id);
+                ->addColumn('gender', function ($row) {
+                    $gender = strtoupper(trim((string) ($row->gender ?? '')));
+                    if ($gender === 'L' || $gender === 'LAKI-LAKI') {
+                        return 'Laki-laki';
+                    }
+                    if ($gender === 'P' || $gender === 'PEREMPUAN') {
+                        return 'Perempuan';
+                    }
+                    return '-';
+                })
+                ->addColumn('origin_school', function ($row) {
+                    return e($row->origin_school ?? '-');
+                })
+                ->addColumn('academic_year', function ($row) {
+                    return e($row->track?->ppdbWave?->academicYear?->name ?? '-');
+                })
+                ->addColumn('track_name', function ($row) {
+                    return e($row->track?->name ?? '-');
+                })
+                ->addColumn('translated_status', function ($row) {
+                    $status = strtoupper((string) ($row->status ?? ''));
+                    $map = [
+                        'ACCEPTED' => ['Diterima', 'badge-light-success'],
+                        'VERIFIED' => ['Terverifikasi', 'badge-light-primary'],
+                        'SUBMITTED' => ['Menunggu Verifikasi', 'badge-light-warning'],
+                        'PENDING' => ['Pending', 'badge-light-warning'],
+                        'KTA_REVISION' => ['Revisi KTA', 'badge-light-info'],
+                        'REJECTED' => ['Ditolak', 'badge-light-danger'],
+                        'DRAFT' => ['Draft', 'badge-light-secondary'],
+                    ];
+                    [$label, $badgeClass] = $map[$status] ?? [e($status ?: '-'), 'badge-light-secondary'];
+                    return "<span class='badge {$badgeClass} fw-bolder'>{$label}</span>";
+                })
+                ->addColumn('action', function ($row) {
+                    $actionDetail = route('psb.show', $row->id);
                     return "<div class='d-flex justify-content-center'>" .
-                        view('components.action.show', ['action' => $actionPay, 'label' => 'Detail']) .
+                        view('components.action.show', ['action' => $actionDetail, 'label' => 'Detail']) .
                         "</div>";
                 })
-                ->rawColumns(['action', 'ppdb_name', 'school_name', 'student_name'])
+                ->filterColumn('no_reg', function ($query, $keyword) {
+                    $query->where('registration_code', 'like', "%{$keyword}%");
+                })
+                ->filterColumn('student_name', function ($query, $keyword) {
+                    $query->where('name', 'like', "%{$keyword}%");
+                })
+                ->filterColumn('origin_school', function ($query, $keyword) {
+                    $query->where('origin_school', 'like', "%{$keyword}%");
+                })
+                ->rawColumns(['action', 'translated_status'])
                 ->make(true);
         }
-        $ppdb = Ppdb::findorFail($id);
-        return view('admins.ppdb.show', compact('ppdb'));
+
+        $academicYears = AcademicYear::orderBy('name', 'desc')->get();
+
+        return view('admins.ppdb.show', compact('ppdb', 'academicYears'));
     }
 
     /**
