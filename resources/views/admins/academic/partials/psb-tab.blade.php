@@ -304,134 +304,139 @@
                         </td>
                     </tr>
 
-                    <!-- Expandable Detail Panel -->
+                    <!-- Expandable Detail Panel (Opsi A: 2 Kartu Lega + Bar Aksi & Dokumen) -->
                     <tr class="psb-detail-row {{ $isExpandedDefault ? '' : 'd-none' }}" id="psb-detail-{{ $reg->id }}">
                         <td colspan="5">
+                            @php
+                                $childOrderText = $reg->child_order ? ('Anak ke-' . $reg->child_order) : '-';
+                                $heightText = $reg->height_cm ? ($reg->height_cm . ' cm') : '-';
+                                $weightText = $reg->weight_kg ? ($reg->weight_kg . ' kg') : '-';
+                                $physicalSummary = $childOrderText . ' · ' . $heightText . ' · ' . $weightText;
+                            @endphp
                             <div class="psb-detail-panel">
                                 <div class="row g-4">
-                                    <!-- Kolom 1: Identitas & Fisik Santri -->
-                                    <div class="col-12 col-lg-4">
-                                        <div class="psb-detail-section-title">
-                                            <i class="fas fa-user-graduate text-primary"></i>
-                                            Data Calon Santri &amp; Fisik
-                                        </div>
-                                        <div class="psb-kv-list">
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">NISN / NIK</span>
-                                                <span class="psb-kv-value">{{ $reg->nisn ?: '-' }} / {{ $reg->nik ?: '-' }}</span>
-                                            </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Tempat, Tgl Lahir</span>
-                                                <span class="psb-kv-value">{{ $birthInfo ?: '-' }}</span>
-                                            </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Anak Ke / Tinggi / Berat</span>
-                                                <span class="psb-kv-value">
-                                                    Anak ke-{{ $reg->child_order ?: '-' }}
-                                                    / {{ $reg->height_cm ? $reg->height_cm . ' cm' : '-' }}
-                                                    / {{ $reg->weight_kg ? $reg->weight_kg . ' kg' : '-' }}
+                                    <!-- Kartu 1: Data Calon Santri & Fisik -->
+                                    <div class="col-12 col-lg-6">
+                                        <div class="psb-subcard h-100">
+                                            <div class="psb-subcard-header">
+                                                <span class="psb-detail-section-title mb-0 text-truncate" title="Data Calon Santri & Fisik">
+                                                    <i class="fas fa-user-graduate text-primary"></i>
+                                                    Data Calon Santri &amp; Fisik
                                                 </span>
+                                                @if ($reg->nik)
+                                                    <span class="badge bg-light-primary text-primary fw-semibold fs-8 shrink-0">NIK Terisi</span>
+                                                @endif
                                             </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Asal Sekolah</span>
-                                                <span class="psb-kv-value">{{ $reg->origin_school ?: '-' }}</span>
-                                            </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Alamat</span>
-                                                <span class="psb-kv-value">{{ $fullAddress ?: '-' }}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <!-- Kolom 2: Data Orang Tua & Wali -->
-                                    <div class="col-12 col-lg-4">
-                                        <div class="psb-detail-section-title">
-                                            <i class="fas fa-users text-primary"></i>
-                                            Data Orang Tua &amp; Wali
-                                        </div>
-                                        <div class="psb-kv-list">
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">No. Kartu Keluarga</span>
-                                                <span class="psb-kv-value">{{ $reg->kk_number ?: '-' }}</span>
-                                            </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Nama Ayah</span>
-                                                <span class="psb-kv-value">
-                                                    {{ $reg->father_name ?: '-' }}
-                                                    @if ($reg->father_job)
-                                                        <span class="text-slate-600 fw-normal">({{ $reg->father_job }})</span>
-                                                    @endif
-                                                </span>
-                                            </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Nama Ibu</span>
-                                                <span class="psb-kv-value">
-                                                    {{ $reg->mother_name ?: '-' }}
-                                                    @if ($reg->mother_job)
-                                                        <span class="text-slate-600 fw-normal">({{ $reg->mother_job }})</span>
-                                                    @endif
-                                                </span>
-                                            </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Akun Wali / No. HP</span>
-                                                <span class="psb-kv-value">
-                                                    {{ $reg->user->name ?? '-' }}
-                                                    &bull; {{ $reg->parent_phone ?: ($reg->user->phone ?? '-') }}
-                                                </span>
-                                            </div>
-                                            @if ($trackType === 'JAMAAH' || $reg->is_mdti_member || $reg->mdti_branch)
-                                                <div class="psb-kv-item">
-                                                    <span class="psb-kv-label">Jamaah MDTI</span>
-                                                    <span class="psb-kv-value">
-                                                        {{ $reg->mdti_branch ?: ($reg->user->member_branch ?? '-') }}
-                                                        @if ($reg->mdti_group || ($reg->user->member_group ?? null))
-                                                            / {{ $reg->mdti_group ?: $reg->user->member_group }}
-                                                        @endif
-                                                    </span>
+                                            <div class="psb-field-grid">
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">NISN / NIK</div>
+                                                    <div class="psb-field-value font-monospace">{{ $reg->nisn ?: '-' }} / {{ $reg->nik ?: '-' }}</div>
                                                 </div>
-                                            @endif
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">Tempat, Tgl Lahir</div>
+                                                    <div class="psb-field-value">{{ $birthInfo ?: '-' }}</div>
+                                                </div>
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">Anak Ke · TB · BB</div>
+                                                    <div class="psb-field-value">{{ $physicalSummary }}</div>
+                                                </div>
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">Asal Sekolah</div>
+                                                    <div class="psb-field-value">{{ $reg->origin_school ?: '-' }}</div>
+                                                </div>
+                                                <div class="psb-field-item psb-field-full pt-2 border-top border-dashed">
+                                                    <div class="psb-field-label">Alamat Lengkap</div>
+                                                    <div class="psb-field-value lh-base">{{ $fullAddress ?: '-' }}</div>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
 
-                                    <!-- Kolom 3: Info Pendaftaran, Lampiran & Aksi Cepat -->
-                                    <div class="col-12 col-lg-4">
-                                        <div class="psb-detail-section-title">
-                                            <i class="fas fa-file-alt text-primary"></i>
-                                            Pendaftaran, Dokumen &amp; Kontak
-                                        </div>
-                                        <div class="psb-kv-list mb-3">
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Unit &amp; Gelombang</span>
-                                                <span class="psb-kv-value">{{ $schoolName }} ({{ $waveName }})</span>
+                                    <!-- Kartu 2: Data Orang Tua & Wali -->
+                                    <div class="col-12 col-lg-6">
+                                        <div class="psb-subcard h-100">
+                                            <div class="psb-subcard-header">
+                                                <span class="psb-detail-section-title mb-0 text-truncate" title="Data Orang Tua & Wali">
+                                                    <i class="fas fa-users text-primary"></i>
+                                                    Data Orang Tua &amp; Wali
+                                                </span>
+                                                @if ($trackType === 'JAMAAH' || $reg->is_mdti_member || $reg->mdti_branch)
+                                                    <span class="badge badge-track-jamaah fw-semibold fs-8 shrink-0">Jamaah MDTI</span>
+                                                @endif
                                             </div>
-                                            <div class="psb-kv-item">
-                                                <span class="psb-kv-label">Tahun Ajaran / Jalur</span>
-                                                <span class="psb-kv-value">{{ $academicYearName }} &bull; {{ $reg->track->name ?? ucfirst(strtolower($trackType)) }}</span>
+                                            <div class="psb-field-grid">
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">No. Kartu Keluarga</div>
+                                                    <div class="psb-field-value font-monospace">{{ $reg->kk_number ?: '-' }}</div>
+                                                </div>
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">Akun Wali &amp; No. HP</div>
+                                                    <div class="psb-field-value">
+                                                        {{ $reg->user->name ?? '-' }} · {{ $reg->parent_phone ?: ($reg->user->phone ?? '-') }}
+                                                    </div>
+                                                </div>
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">Nama Ayah</div>
+                                                    <div class="psb-field-value">{{ $reg->father_name ?: '-' }}</div>
+                                                    @if ($reg->father_job)
+                                                        <div class="psb-field-sub">{{ $reg->father_job }}</div>
+                                                    @endif
+                                                </div>
+                                                <div class="psb-field-item">
+                                                    <div class="psb-field-label">Nama Ibu</div>
+                                                    <div class="psb-field-value">{{ $reg->mother_name ?: '-' }}</div>
+                                                    @if ($reg->mother_job)
+                                                        <div class="psb-field-sub">{{ $reg->mother_job }}</div>
+                                                    @endif
+                                                </div>
+                                                @if ($trackType === 'JAMAAH' || $reg->is_mdti_member || $reg->mdti_branch)
+                                                    <div class="psb-field-item psb-field-full pt-2 border-top border-dashed">
+                                                        <div class="psb-field-label">Cabang / Kelompok Jamaah MDTI</div>
+                                                        <div class="psb-field-value">
+                                                            {{ $reg->mdti_branch ?: ($reg->user->member_branch ?? '-') }}
+                                                            @if ($reg->mdti_group || ($reg->user->member_group ?? null))
+                                                                · {{ $reg->mdti_group ?: $reg->user->member_group }}
+                                                            @endif
+                                                        </div>
+                                                    </div>
+                                                @endif
                                             </div>
                                         </div>
+                                    </div>
+                                </div>
 
-                                        <div class="d-flex flex-wrap gap-2 mt-3">
-                                            @if ($kkUrl)
-                                                <a href="{{ $kkUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-light-info">
-                                                    <i class="fas fa-id-card me-1"></i> Lihat KK
-                                                </a>
-                                            @endif
-                                            @if ($akteUrl)
-                                                <a href="{{ $akteUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-light-info">
-                                                    <i class="fas fa-file-pdf me-1"></i> Akta Kelahiran
-                                                </a>
-                                            @endif
-                                            @if ($ktaUrl)
-                                                <a href="{{ $ktaUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-light-primary">
-                                                    <i class="fas fa-address-card me-1"></i> Lihat KTA
-                                                </a>
-                                            @endif
-                                            @if ($waPhone)
-                                                <a href="https://wa.me/{{ $waPhone }}" target="_blank" rel="noopener" class="btn btn-sm btn-success">
-                                                    <i class="fab fa-whatsapp me-1"></i> Hubungi Wali
-                                                </a>
-                                            @endif
-                                        </div>
+                                <!-- Bottom Action & Document Bar -->
+                                <div class="psb-action-bar">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="psb-meta-pill">
+                                            <i class="fas fa-school text-primary me-1"></i>
+                                            {{ $schoolName }} · {{ $waveName }}
+                                        </span>
+                                        <span class="psb-meta-pill psb-meta-pill-muted">
+                                            {{ $academicYearName }} · {{ $reg->track->name ?? ucfirst(strtolower($trackType)) }}
+                                        </span>
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        @if ($kkUrl)
+                                            <a href="{{ $kkUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-light-info fw-semibold">
+                                                <i class="fas fa-id-card me-1"></i> Lihat KK
+                                            </a>
+                                        @endif
+                                        @if ($akteUrl)
+                                            <a href="{{ $akteUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-light-info fw-semibold">
+                                                <i class="fas fa-file-pdf me-1"></i> Akta Kelahiran
+                                            </a>
+                                        @endif
+                                        @if ($ktaUrl)
+                                            <a href="{{ $ktaUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-light-primary fw-semibold">
+                                                <i class="fas fa-address-card me-1"></i> Lihat KTA
+                                            </a>
+                                        @endif
+                                        @if ($waPhone)
+                                            <a href="https://wa.me/{{ $waPhone }}" target="_blank" rel="noopener" class="btn btn-sm btn-success fw-semibold">
+                                                <i class="fab fa-whatsapp me-1"></i> Hubungi Wali
+                                            </a>
+                                        @endif
                                     </div>
                                 </div>
                             </div>
