@@ -27,89 +27,7 @@ class AdminPsbController extends Controller
      */
     public function index(Request $request)
     {
-        // Build the base query with eager loading
-        $query = PpdbRegistration::with(['user', 'track.school', 'track.ppdbWave.academicYear'])
-            ->latest();
-
-        // Filter by Academic Year (via ppdb_waves -> academic_year_id)
-        if ($request->filled('academic_year')) {
-            $query->whereHas('track.ppdbWave', function ($q) use ($request) {
-                $q->where('academic_year_id', $request->academic_year);
-            });
-        }
-
-        // Filter by School ID (preferred dynamic filter)
-        if ($request->filled('school_id')) {
-            $query->whereHas('track', function ($q) use ($request) {
-                $q->where('school_id', $request->school_id);
-            });
-        } elseif ($request->filled('school_level')) {
-            // Backward compatibility for legacy school_level query param
-            $query->whereHas('track.school', function ($q) use ($request) {
-                $q->where('type', $request->school_level);
-            });
-        }
-
-        // Filter by Track Type (UMUM/JAMAAH/ALUMNI)
-        if ($request->filled('track_type')) {
-            $query->whereHas('track', function ($q) use ($request) {
-                $q->where('registration_type', $request->track_type);
-            });
-        }
-
-        // Filter by Status
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-
-        // Search by Santri Name, Registration Code, or Parent Phone
-        if ($request->filled('search')) {
-            $searchTerm = $request->search;
-            $query->where(function ($q) use ($searchTerm) {
-                $q->where('name', 'like', "%{$searchTerm}%")
-                    ->orWhere('registration_code', 'like', "%{$searchTerm}%")
-                    ->orWhere('parent_phone', 'like', "%{$searchTerm}%");
-            });
-        }
-
-        // Get paginated results
-        $registrations = $query->paginate(15);
-
-        // Prepare filter options
-        $academicYears = AcademicYear::orderBy('name', 'desc')->get();
-        $schools = School::orderBy('name')->get();
-        $trackTypes = [
-            PpdbTrack::TYPE_UMUM => 'Umum (Non-Jamaah)',
-            PpdbTrack::TYPE_JAMAAH => 'Jamaah MDTI',
-            PpdbTrack::TYPE_ALUMNI => 'Alumni',
-        ];
-        $statuses = [
-            'DRAFT' => 'Draft',
-            'SUBMITTED' => 'Menunggu Verifikasi',
-            'VERIFIED' => 'Terverifikasi',
-            'ACCEPTED' => 'Diterima',
-            'REJECTED' => 'Ditolak',
-        ];
-
-        // Statistics for top cards
-        $stats = [
-            'total' => PpdbRegistration::count(),
-            'pending' => PpdbRegistration::whereIn('status', ['SUBMITTED', 'VERIFIED'])->count(),
-            'accepted' => PpdbRegistration::where('status', 'ACCEPTED')->count(),
-            'rejected' => PpdbRegistration::where('status', 'REJECTED')->count(),
-        ];
-
-        $expandId = $request->query('expand');
-
-        return view('admins.psb.index', compact(
-            'registrations',
-            'academicYears',
-            'schools',
-            'trackTypes',
-            'statuses',
-            'stats',
-            'expandId'
-        ));
+        return redirect()->route('academic.index', array_merge(['tab' => 'psb'], $request->query()));
     }
 
     /**
@@ -119,7 +37,8 @@ class AdminPsbController extends Controller
     {
         $registration = PpdbRegistration::findOrFail($id);
 
-        return redirect()->route('psb.index', [
+        return redirect()->route('academic.index', [
+            'tab' => 'psb',
             'search' => $registration->registration_code,
             'expand' => $registration->id,
         ]);

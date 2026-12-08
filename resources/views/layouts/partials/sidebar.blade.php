@@ -143,6 +143,17 @@
 
                         $user = auth()->user();
 
+                        // Pindahkan UI PSB/PPDB ke Tab PSB pada Modul Akademik (hilangkan dari sidebar Master Data)
+                        $subPath = trim((string) parse_url((string) ($sub->url ?? ''), PHP_URL_PATH), '/');
+                        $subNameLower = strtolower(trim((string) ($sub->name ?? '')));
+                        if (
+                            in_array($subPath, ['ppdb', 'psb'], true)
+                            || str_contains($subNameLower, 'data ppdb')
+                            || str_contains($subNameLower, 'manajemen psb')
+                        ) {
+                            return false;
+                        }
+
                         if ($user->isKoordinatorCahayaMart() || $user->isKasirKoperasi()) {
                             if (str_contains($sub->url, '/karyawan') || str_contains(strtolower($sub->name), 'karyawan') || str_contains(strtolower($sub->name), 'payroll')) {
                                 return false;

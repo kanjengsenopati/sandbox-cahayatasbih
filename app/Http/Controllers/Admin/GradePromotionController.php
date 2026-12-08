@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\StudentClassroomHistory;
 use App\Http\Requests\Admin\GradePromotionRequest;
 use App\Models\Bill;
+use App\Models\Classroom;
 use App\Models\PaymentRate;
 
 class GradePromotionController extends Controller
@@ -27,14 +28,23 @@ class GradePromotionController extends Controller
             return redirect()->back()->with('error', 'Maaf, Anda tidak memiliki akses untuk halaman tersebut');
         }
         if (request()->ajax()) {
-            $data = Student::with('user', 'classroom.school')
-                ->when(request('school_id'), function ($query) {
-                    $query->whereHas('classroom', function ($query) {
+            $isNewStudentMode = request('migration_type') === 'new_student' || request()->boolean('unassigned_only');
+
+            $data = Student::with('user', 'school', 'classroom.school')
+                ->when($isNewStudentMode, function ($query) {
+                    $query->whereNull('classroom_id');
+                    if (request('school_id')) {
                         $query->where('school_id', request('school_id'));
+                    }
+                }, function ($query) {
+                    $query->when(request('school_id'), function ($q) {
+                        $q->whereHas('classroom', function ($cq) {
+                            $cq->where('school_id', request('school_id'));
+                        });
+                    })
+                    ->when(request('classroom_id'), function ($q) {
+                        $q->where('classroom_id', request('classroom_id'));
                     });
-                })
-                ->when(request('classroom_id'), function ($query) {
-                    $query->where('classroom_id', request('classroom_id'));
                 })
                 ->when(request('status'), function ($query) {
                     $query->where('status', request('status'));
@@ -49,10 +59,13 @@ class GradePromotionController extends Controller
                     return \format_saldo_badge($data->saldo);
                 })
                 ->addColumn('classroom', function ($data) {
-                    return $data->classroom->name ?? 'Belum ada kelas';
+                    if (!$data->classroom_id || !$data->classroom) {
+                        return '<span class="badge bg-light-warning text-warning fw-bold">Belum Diplot (PSB)</span>';
+                    }
+                    return e($data->classroom->name);
                 })
                 ->addColumn('school', function ($data) {
-                    return $data->classroom->school->name ?? 'Belum ada sekolah';
+                    return $data->school->name ?? ($data->classroom->school->name ?? 'Belum ada sekolah');
                 })
                 ->addColumn('status', function ($data) {
                     switch ($data->status) {
@@ -102,10 +115,11 @@ class GradePromotionController extends Controller
 
         try {
             $data = $request->validated();
-            $migrationType = $data['migration_type']; // 'transfer' or 'promotion'
+            $migrationType = $data['migration_type']; // 'transfer', 'promotion', or 'new_student'
             $studentIds = array_unique($data['student_ids']);
             $newClassroomId = $data['new_classroom_id'];
             $academicYearId = $data['academic_year_id'];
+            $targetClassroom = Classroom::find($newClassroomId);
 
             // Fetch payment rates for the new classroom & target academic year
             $paymentRates = PaymentRate::where('type', PaymentRate::TYPE_REGULAR)
@@ -130,11 +144,15 @@ class GradePromotionController extends Controller
                     continue;
                 }
 
-                // 1. Update Student Classroom & ensure Active status for promotion
-                $student->update([
+                // 1. Update Student Classroom & ensure Active status (and sync school_id for new students)
+                $updatePayload = [
                     'classroom_id' => $newClassroomId,
                     'status'       => Student::STATUS_ACTIVE,
-                ]);
+                ];
+                if ($targetClassroom && $targetClassroom->school_id) {
+                    $updatePayload['school_id'] = $targetClassroom->school_id;
+                }
+                $student->update($updatePayload);
 
                 // 2. Upsert Student Classroom History (Prevent duplicate history records)
                 StudentClassroomHistory::updateOrCreate(
@@ -303,7 +321,11 @@ class GradePromotionController extends Controller
 
             DB::commit();
 
-            $msg = $migrationType === 'transfer' ? 'Berhasil Memindahkan Kelas Siswa' : 'Berhasil Memproses Kenaikan Kelas Siswa';
+            $msg = match ($migrationType) {
+                'transfer' => 'Berhasil Memindahkan Kelas Siswa',
+                'new_student' => 'Berhasil Mem-plot Siswa Baru ke Rombongan Belajar',
+                default => 'Berhasil Memproses Kenaikan Kelas Siswa',
+            };
             return redirect()->route('academic.index', ['tab' => 'grade-promotion'])->with('success', $msg);
 
         } catch (\Exception $e) {

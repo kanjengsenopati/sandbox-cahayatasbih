@@ -25,7 +25,7 @@ class PpdbController extends Controller
             return redirect()->back()->with('error', 'Maaf, Anda tidak memiliki akses untuk halaman tersebut');
         }
 
-        return redirect()->route('psb.index');
+        return redirect()->route('academic.index', ['tab' => 'psb']);
     }
 
     /**
@@ -70,10 +70,10 @@ class PpdbController extends Controller
 
         $ppdb = Ppdb::find($id);
         if ($ppdb && $ppdb->school_id) {
-            return redirect()->route('psb.index', ['school_id' => $ppdb->school_id]);
+            return redirect()->route('academic.index', ['tab' => 'psb', 'school_id' => $ppdb->school_id]);
         }
 
-        return redirect()->route('psb.index');
+        return redirect()->route('academic.index', ['tab' => 'psb']);
     }
 
     /**
