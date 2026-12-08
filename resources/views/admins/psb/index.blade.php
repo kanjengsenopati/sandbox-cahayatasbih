@@ -178,6 +178,81 @@
                 font-size: 1.5rem;
             }
         }
+
+        /* Expandable Row & Panel */
+        .psb-row {
+            cursor: pointer;
+        }
+
+        .psb-row.is-expanded {
+            background-color: #f8fafc;
+        }
+
+        .btn-expand-toggle .expand-chevron {
+            transition: transform 0.2s ease;
+        }
+
+        .psb-row.is-expanded .btn-expand-toggle .expand-chevron {
+            transform: rotate(180deg);
+        }
+
+        .psb-detail-row > td {
+            padding: 0 0.75rem 1.25rem 0.75rem !important;
+            border-bottom: 1px solid #e2e8f0;
+            background-color: #f8fafc;
+        }
+
+        .psb-detail-panel {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+            padding: 1.25rem;
+        }
+
+        .psb-detail-section-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: -0.015em;
+            color: #475569;
+            margin-bottom: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .psb-kv-list {
+            display: grid;
+            gap: 0.45rem;
+        }
+
+        .psb-kv-item {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.75rem;
+            font-size: 13px;
+            line-height: 1.4;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px dashed #e2e8f0;
+        }
+
+        .psb-kv-item:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .psb-kv-label {
+            color: #475569;
+            font-weight: 500;
+            flex-shrink: 0;
+        }
+
+        .psb-kv-value {
+            color: #1e293b;
+            font-weight: 600;
+            text-align: right;
+            word-break: break-word;
+        }
     </style>
 @endpush
 
@@ -293,15 +368,17 @@
                                     </select>
                                 </div>
 
-                                <!-- School Level Filter -->
+                                <!-- School Unit Filter (Dynamic) -->
                                 <div class="col-6 col-lg-2">
                                     <label class="form-label text-muted small">Unit Pendidikan</label>
-                                    <select name="school_level" class="form-select filter-select">
+                                    <select name="school_id" class="form-select filter-select">
                                         <option value="">Semua Unit</option>
-                                        <option value="SMP" {{ request('school_level') == 'SMP' ? 'selected' : '' }}>SMP
-                                        </option>
-                                        <option value="MA" {{ request('school_level') == 'MA' ? 'selected' : '' }}>MA
-                                        </option>
+                                        @foreach ($schools as $school)
+                                            <option value="{{ $school->id }}"
+                                                {{ request('school_id') == $school->id ? 'selected' : '' }}>
+                                                {{ $school->name }}
+                                            </option>
+                                        @endforeach
                                     </select>
                                 </div>
 
@@ -375,7 +452,80 @@
                                 </thead>
                                 <tbody>
                                     @forelse($registrations as $reg)
-                                        <tr>
+                                        @php
+                                            $isExpandedDefault = !empty($expandId) && (string) $expandId === (string) $reg->id;
+                                            $genderRaw = strtoupper(trim((string) ($reg->gender ?? '')));
+                                            $genderLabel = ($genderRaw === 'L' || $genderRaw === 'LAKI-LAKI')
+                                                ? 'Laki-laki'
+                                                : (($genderRaw === 'P' || $genderRaw === 'PEREMPUAN') ? 'Perempuan' : '-');
+                                            $isFemale = $genderLabel === 'Perempuan';
+                                            $trackType = $reg->track->registration_type ?? 'UMUM';
+                                            $schoolName = $reg->track->school->name ?? ($reg->track->school->type ?? '-');
+                                            $schoolType = $reg->track->school->type ?? '-';
+                                            $academicYearName = $reg->track->ppdbWave->academicYear->name ?? '-';
+                                            $waveName = $reg->track->ppdbWave->name ?? '-';
+                                            $badgeClass = match ($trackType) {
+                                                'JAMAAH' => 'badge-track-jamaah',
+                                                'ALUMNI' => 'badge-track-alumni',
+                                                default => 'badge-track-umum',
+                                            };
+                                            $status = strtoupper($reg->status ?? 'DRAFT');
+                                            $statusBadge = match ($status) {
+                                                'SUBMITTED' => 'badge-status-submitted',
+                                                'VERIFIED' => 'badge-status-verified',
+                                                'ACCEPTED' => 'badge-status-accepted',
+                                                'REJECTED' => 'badge-status-rejected',
+                                                default => 'badge-status-draft',
+                                            };
+                                            $statusLabel = match ($status) {
+                                                'SUBMITTED' => 'Menunggu',
+                                                'VERIFIED' => 'Terverifikasi',
+                                                'ACCEPTED' => 'Diterima',
+                                                'REJECTED' => 'Ditolak',
+                                                default => 'Draft',
+                                            };
+                                            $statusIcon = match ($status) {
+                                                'SUBMITTED' => 'fa-hourglass-half',
+                                                'VERIFIED' => 'fa-clipboard-check',
+                                                'ACCEPTED' => 'fa-check-circle',
+                                                'REJECTED' => 'fa-times-circle',
+                                                default => 'fa-edit',
+                                            };
+                                            $rawPhone = preg_replace('/[^0-9]/', '', (string) ($reg->parent_phone ?: ($reg->user->phone ?? '')));
+                                            $waPhone = $rawPhone
+                                                ? (str_starts_with($rawPhone, '0') ? '62' . substr($rawPhone, 1) : (str_starts_with($rawPhone, '62') ? $rawPhone : '62' . $rawPhone))
+                                                : null;
+                                            $fullAddress = collect([
+                                                $reg->address_street,
+                                                ($reg->rt || $reg->rw) ? 'RT ' . ($reg->rt ?: '-') . '/RW ' . ($reg->rw ?: '-') : null,
+                                                $reg->village,
+                                                $reg->district,
+                                                $reg->city,
+                                                $reg->postal_code,
+                                            ])->filter()->implode(', ');
+                                            $birthInfo = collect([
+                                                $reg->birth_place,
+                                                $reg->birth_date ? \Carbon\Carbon::parse($reg->birth_date)->translatedFormat('d M Y') : null,
+                                            ])->filter()->implode(', ');
+                                            $resolveDocUrl = function (?string $path) {
+                                                if (!$path) return null;
+                                                if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+                                                    return $path;
+                                                }
+                                                $psbBase = rtrim((string) config('services.psb.base_url', 'https://psb.cahayatasbih.or.id'), '/');
+                                                $cleanPath = ltrim($path, '/');
+                                                if (!str_starts_with($cleanPath, 'storage/')) {
+                                                    $cleanPath = 'storage/' . $cleanPath;
+                                                }
+                                                return $psbBase . '/' . $cleanPath;
+                                            };
+                                            $kkUrl = $resolveDocUrl($reg->family_card_file ?? null);
+                                            $akteUrl = $resolveDocUrl($reg->birth_certificate_file ?? null);
+                                            $ktaUrl = $resolveDocUrl($reg->kta ?? ($reg->user->kta ?? null));
+                                        @endphp
+                                        <tr class="psb-row {{ $isExpandedDefault ? 'is-expanded' : '' }}"
+                                            data-target="detail-{{ $reg->id }}"
+                                            aria-expanded="{{ $isExpandedDefault ? 'true' : 'false' }}">
                                             <!-- Info Pendaftaran -->
                                             <td>
                                                 <div>
@@ -384,6 +534,7 @@
                                                     <div class="text-muted small">
                                                         <i class="fas fa-calendar-alt me-1"></i>
                                                         {{ $reg->created_at ? $reg->created_at->format('d M Y') : '-' }}
+                                                        &bull; {{ $academicYearName }}
                                                     </div>
                                                 </div>
                                             </td>
@@ -391,13 +542,16 @@
                                             <!-- Calon Santri -->
                                             <td>
                                                 <div class="santri-cell">
-                                                    <div class="santri-avatar {{ $reg->gender === 'P' ? 'female' : '' }}">
+                                                    <div class="santri-avatar {{ $isFemale ? 'female' : '' }}">
                                                         {{ strtoupper(substr($reg->name ?? 'X', 0, 1)) }}
                                                     </div>
                                                     <div>
                                                         <div class="santri-name">{{ $reg->name ?? '-' }}</div>
                                                         <div class="santri-gender">
-                                                            {{ $reg->gender === 'L' ? 'Laki-laki' : ($reg->gender === 'P' ? 'Perempuan' : '-') }}
+                                                            {{ $genderLabel }}
+                                                            @if ($reg->origin_school)
+                                                                &bull; {{ $reg->origin_school }}
+                                                            @endif
                                                         </div>
                                                     </div>
                                                 </div>
@@ -405,15 +559,6 @@
 
                                             <!-- Jalur & Unit -->
                                             <td>
-                                                @php
-                                                    $trackType = $reg->track->registration_type ?? 'UMUM';
-                                                    $schoolType = $reg->track->school->type ?? '-';
-                                                    $badgeClass = match ($trackType) {
-                                                        'JAMAAH' => 'badge-track-jamaah',
-                                                        'ALUMNI' => 'badge-track-alumni',
-                                                        default => 'badge-track-umum',
-                                                    };
-                                                @endphp
                                                 <span class="badge {{ $badgeClass }} px-3 py-2 fw-semibold">
                                                     {{ $schoolType }} - {{ ucfirst(strtolower($trackType)) }}
                                                 </span>
@@ -421,52 +566,170 @@
 
                                             <!-- Status Seleksi -->
                                             <td>
-                                                @php
-                                                    $status = strtoupper($reg->status ?? 'DRAFT');
-                                                    $statusBadge = match ($status) {
-                                                        'SUBMITTED' => 'badge-status-submitted',
-                                                        'VERIFIED' => 'badge-status-verified',
-                                                        'ACCEPTED' => 'badge-status-accepted',
-                                                        'REJECTED' => 'badge-status-rejected',
-                                                        default => 'badge-status-draft',
-                                                    };
-                                                    $statusLabel = match ($status) {
-                                                        'SUBMITTED' => 'Menunggu',
-                                                        'VERIFIED' => 'Terverifikasi',
-                                                        'ACCEPTED' => 'Diterima',
-                                                        'REJECTED' => 'Ditolak',
-                                                        default => 'Draft',
-                                                    };
-                                                    $statusIcon = match ($status) {
-                                                        'SUBMITTED' => 'fa-hourglass-half',
-                                                        'VERIFIED' => 'fa-clipboard-check',
-                                                        'ACCEPTED' => 'fa-check-circle',
-                                                        'REJECTED' => 'fa-times-circle',
-                                                        default => 'fa-edit',
-                                                    };
-                                                @endphp
                                                 <span class="badge {{ $statusBadge }} px-3 py-2">
                                                     <i class="fas {{ $statusIcon }} me-1"></i>
                                                     {{ $statusLabel }}
                                                 </span>
                                             </td>
 
-                                            <!-- Aksi -->
+                                            <!-- Aksi Expand -->
                                             <td class="text-end">
-                                                <a href="{{ route('psb.show', $reg->id) }}"
-                                                    class="btn btn-sm btn-icon btn-light-primary" data-bs-toggle="tooltip"
-                                                    title="Lihat Detail">
-                                                    <i class="fas fa-eye"></i>
-                                                </a>
+                                                <button type="button"
+                                                    class="btn btn-sm btn-light-primary btn-expand-toggle d-inline-flex align-items-center gap-2"
+                                                    data-target="detail-{{ $reg->id }}"
+                                                    aria-expanded="{{ $isExpandedDefault ? 'true' : 'false' }}"
+                                                    title="Buka / Tutup Detail">
+                                                    <span class="d-none d-sm-inline">Detail</span>
+                                                    <i class="fas fa-chevron-down expand-chevron fs-7"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+
+                                        <!-- Expandable Detail Panel -->
+                                        <tr class="psb-detail-row {{ $isExpandedDefault ? '' : 'd-none' }}"
+                                            id="detail-{{ $reg->id }}">
+                                            <td colspan="5">
+                                                <div class="psb-detail-panel">
+                                                    <div class="row g-4">
+                                                        <!-- Kolom 1: Identitas & Fisik Santri -->
+                                                        <div class="col-12 col-lg-4">
+                                                            <div class="psb-detail-section-title">
+                                                                <i class="fas fa-user-graduate text-primary"></i>
+                                                                Data Calon Santri &amp; Fisik
+                                                            </div>
+                                                            <div class="psb-kv-list">
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">NISN / NIK</span>
+                                                                    <span class="psb-kv-value">{{ $reg->nisn ?: '-' }} / {{ $reg->nik ?: '-' }}</span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Tempat, Tgl Lahir</span>
+                                                                    <span class="psb-kv-value">{{ $birthInfo ?: '-' }}</span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Anak Ke / Tinggi / Berat</span>
+                                                                    <span class="psb-kv-value">
+                                                                        Anak ke-{{ $reg->child_order ?: '-' }}
+                                                                        / {{ $reg->height_cm ? $reg->height_cm . ' cm' : '-' }}
+                                                                        / {{ $reg->weight_kg ? $reg->weight_kg . ' kg' : '-' }}
+                                                                    </span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Asal Sekolah</span>
+                                                                    <span class="psb-kv-value">{{ $reg->origin_school ?: '-' }}</span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Alamat</span>
+                                                                    <span class="psb-kv-value">{{ $fullAddress ?: '-' }}</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <!-- Kolom 2: Data Orang Tua & Wali -->
+                                                        <div class="col-12 col-lg-4">
+                                                            <div class="psb-detail-section-title">
+                                                                <i class="fas fa-users text-primary"></i>
+                                                                Data Orang Tua &amp; Wali
+                                                            </div>
+                                                            <div class="psb-kv-list">
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">No. Kartu Keluarga</span>
+                                                                    <span class="psb-kv-value">{{ $reg->kk_number ?: '-' }}</span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Nama Ayah</span>
+                                                                    <span class="psb-kv-value">
+                                                                        {{ $reg->father_name ?: '-' }}
+                                                                        @if ($reg->father_job)
+                                                                            <span class="text-muted fw-normal">({{ $reg->father_job }})</span>
+                                                                        @endif
+                                                                    </span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Nama Ibu</span>
+                                                                    <span class="psb-kv-value">
+                                                                        {{ $reg->mother_name ?: '-' }}
+                                                                        @if ($reg->mother_job)
+                                                                            <span class="text-muted fw-normal">({{ $reg->mother_job }})</span>
+                                                                        @endif
+                                                                    </span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Akun Wali / No. HP</span>
+                                                                    <span class="psb-kv-value">
+                                                                        {{ $reg->user->name ?? '-' }}
+                                                                        &bull; {{ $reg->parent_phone ?: ($reg->user->phone ?? '-') }}
+                                                                    </span>
+                                                                </div>
+                                                                @if ($trackType === 'JAMAAH' || $reg->is_mdti_member || $reg->mdti_branch)
+                                                                    <div class="psb-kv-item">
+                                                                        <span class="psb-kv-label">Jamaah MDTI</span>
+                                                                        <span class="psb-kv-value">
+                                                                            {{ $reg->mdti_branch ?: ($reg->user->member_branch ?? '-') }}
+                                                                            @if ($reg->mdti_group || ($reg->user->member_group ?? null))
+                                                                                / {{ $reg->mdti_group ?: $reg->user->member_group }}
+                                                                            @endif
+                                                                        </span>
+                                                                    </div>
+                                                                @endif
+                                                            </div>
+                                                        </div>
+
+                                                        <!-- Kolom 3: Info Pendaftaran, Lampiran & Aksi Cepat -->
+                                                        <div class="col-12 col-lg-4">
+                                                            <div class="psb-detail-section-title">
+                                                                <i class="fas fa-file-alt text-primary"></i>
+                                                                Pendaftaran, Dokumen &amp; Kontak
+                                                            </div>
+                                                            <div class="psb-kv-list mb-3">
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Unit &amp; Gelombang</span>
+                                                                    <span class="psb-kv-value">{{ $schoolName }} ({{ $waveName }})</span>
+                                                                </div>
+                                                                <div class="psb-kv-item">
+                                                                    <span class="psb-kv-label">Tahun Ajaran / Jalur</span>
+                                                                    <span class="psb-kv-value">{{ $academicYearName }} &bull; {{ $reg->track->name ?? ucfirst(strtolower($trackType)) }}</span>
+                                                                </div>
+                                                            </div>
+
+                                                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                                                @if ($kkUrl)
+                                                                    <a href="{{ $kkUrl }}" target="_blank" rel="noopener"
+                                                                        class="btn btn-sm btn-light-info">
+                                                                        <i class="fas fa-id-card me-1"></i> Lihat KK
+                                                                    </a>
+                                                                @endif
+                                                                @if ($akteUrl)
+                                                                    <a href="{{ $akteUrl }}" target="_blank" rel="noopener"
+                                                                        class="btn btn-sm btn-light-info">
+                                                                        <i class="fas fa-file-pdf me-1"></i> Akta Kelahiran
+                                                                    </a>
+                                                                @endif
+                                                                @if ($ktaUrl)
+                                                                    <a href="{{ $ktaUrl }}" target="_blank" rel="noopener"
+                                                                        class="btn btn-sm btn-light-primary">
+                                                                        <i class="fas fa-address-card me-1"></i> Lihat KTA
+                                                                    </a>
+                                                                @endif
+                                                                @if ($waPhone)
+                                                                    <a href="https://wa.me/{{ $waPhone }}" target="_blank" rel="noopener"
+                                                                        class="btn btn-sm btn-success">
+                                                                        <i class="fab fa-whatsapp me-1"></i> Hubungi Wali
+                                                                    </a>
+                                                                @endif
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
                                             </td>
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="6" class="text-center py-10">
+                                            <td colspan="5" class="text-center py-10">
                                                 <div class="d-flex flex-column align-items-center">
                                                     <i class="fas fa-folder-open fs-2x text-muted mb-3"></i>
                                                     <span class="text-muted fw-semibold">Tidak ada data pendaftaran</span>
-                                                    @if (request()->hasAny(['search', 'academic_year', 'school_level', 'track_type', 'status']))
+                                                    @if (request()->hasAny(['search', 'academic_year', 'school_id', 'school_level', 'track_type', 'status']))
                                                         <a href="{{ route('psb.index') }}"
                                                             class="btn btn-sm btn-light mt-3">
                                                             Reset Filter
@@ -500,11 +763,35 @@
 
 @push('js')
     <script>
-        // Initialize tooltips
+        // Initialize tooltips & expandable detail rows
         document.addEventListener('DOMContentLoaded', function() {
             var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
-            var tooltipList = tooltipTriggerList.map(function(tooltipTriggerEl) {
+            tooltipTriggerList.map(function(tooltipTriggerEl) {
                 return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+
+            function toggleDetailRow(row) {
+                var targetId = row.getAttribute('data-target');
+                if (!targetId) return;
+                var detailRow = document.getElementById(targetId);
+                if (!detailRow) return;
+
+                var isOpening = detailRow.classList.contains('d-none');
+                detailRow.classList.toggle('d-none', !isOpening);
+                row.classList.toggle('is-expanded', isOpening);
+                row.setAttribute('aria-expanded', isOpening ? 'true' : 'false');
+
+                var btn = row.querySelector('.btn-expand-toggle');
+                if (btn) {
+                    btn.setAttribute('aria-expanded', isOpening ? 'true' : 'false');
+                }
+            }
+
+            document.querySelectorAll('.psb-row').forEach(function(row) {
+                row.addEventListener('click', function(e) {
+                    if (e.target.closest('a')) return;
+                    toggleDetailRow(row);
+                });
             });
         });
     </script>

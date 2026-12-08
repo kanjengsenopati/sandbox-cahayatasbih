@@ -41,7 +41,10 @@ class PpdbRegistrationController extends Controller
     public function show(string $id)
     {
         $ppdbRegistration = PpdbRegistration::findOrFail($id);
-        return redirect()->route('psb.show', $ppdbRegistration->id);
+        return redirect()->route('psb.index', [
+            'search' => $ppdbRegistration->registration_code,
+            'expand' => $ppdbRegistration->id,
+        ]);
     }
 
     /**
