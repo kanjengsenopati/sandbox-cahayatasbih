@@ -72,7 +72,7 @@ class AdminPsbController extends Controller
 
         // Prepare filter options
         $academicYears = AcademicYear::orderBy('name', 'desc')->get();
-        $schools = School::whereIn('type', ['SMP', 'MA'])->get();
+        $schools = School::orderBy('name')->get();
         $trackTypes = [
             PpdbTrack::TYPE_UMUM => 'Umum (Non-Jamaah)',
             PpdbTrack::TYPE_JAMAAH => 'Jamaah MDTI',
