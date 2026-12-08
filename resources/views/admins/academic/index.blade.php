@@ -114,6 +114,80 @@
         .btn-select-target-class.disabled * {
             color: #94a3b8 !important;
         }
+        /* PSB Tab & Expandable Panel Styles */
+        .psb-stat-icon {
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .psb-santri-avatar {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #8a63d2 0%, #6366f1 100%);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.875rem;
+            flex-shrink: 0;
+        }
+        .psb-santri-avatar.female {
+            background: linear-gradient(135deg, #ec4899 0%, #f472b6 100%);
+        }
+        .badge-track-umum { background-color: #f1f5f9; color: #334155; }
+        .badge-track-jamaah { background-color: #e6fcf5; color: #0ca678; }
+        .badge-track-alumni { background-color: #f3f0ff; color: #7c3aed; }
+        .badge-status-draft { background-color: #f8fafc; color: #475569; }
+        .badge-status-submitted { background-color: #fef3c7; color: #92400e; }
+        .badge-status-verified { background-color: #dbeafe; color: #1d4ed8; }
+        .badge-status-accepted { background-color: #d1fae5; color: #047857; }
+        .badge-status-rejected { background-color: #fee2e2; color: #b91c1c; }
+        .psb-row { cursor: pointer; transition: background-color 0.15s ease; }
+        .psb-row:hover { background-color: #f8fafc; }
+        .psb-row.is-expanded { background-color: #f8fafc; }
+        .psb-expand-chevron { transition: transform 0.2s ease; }
+        .psb-row.is-expanded .psb-expand-chevron { transform: rotate(180deg); }
+        .psb-detail-row > td {
+            padding: 0 0.75rem 1.25rem 0.75rem !important;
+            border-bottom: 1px solid #e2e8f0;
+            background-color: #f8fafc;
+        }
+        .psb-detail-panel {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+            padding: 1.25rem;
+        }
+        .psb-detail-section-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: -0.015em;
+            color: #475569;
+            margin-bottom: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .psb-kv-list { display: grid; gap: 0.45rem; }
+        .psb-kv-item {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.75rem;
+            font-size: 13px;
+            line-height: 1.4;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px dashed #e2e8f0;
+        }
+        .psb-kv-item:last-child { border-bottom: none; padding-bottom: 0; }
+        .psb-kv-label { color: #475569; font-weight: 500; flex-shrink: 0; }
+        .psb-kv-value { color: #1e293b; font-weight: 600; text-align: right; word-break: break-word; }
     </style>
 @endpush
 
@@ -162,14 +236,19 @@
                                 <a class="nav-link @if($activeTab == 'semester') active @endif" data-bs-toggle="tab" href="#tab-semester" role="tab">Semester</a>
                             </li>
                             @endcan
-                            @can('Manage Mata Pelajaran')
+                            @can('Manage PPDB')
                             <li class="nav-item">
-                                <a class="nav-link @if($activeTab == 'study') active @endif" data-bs-toggle="tab" href="#tab-study" role="tab">Mata Pelajaran</a>
+                                <a class="nav-link @if($activeTab == 'psb') active @endif" data-bs-toggle="tab" href="#tab-psb" role="tab">PSB</a>
                             </li>
                             @endcan
                             @can('Manage Kenaikan Kelas')
                             <li class="nav-item">
-                                <a class="nav-link @if($activeTab == 'grade-promotion') active @endif" data-bs-toggle="tab" href="#tab-grade-promotion" role="tab">Migrasi Siswa</a>
+                                <a class="nav-link @if($activeTab == 'grade-promotion') active @endif" data-bs-toggle="tab" href="#tab-grade-promotion" role="tab" id="nav_tab_grade_promotion">
+                                    Migrasi Siswa
+                                    @if (($unassignedPsbCount ?? 0) > 0)
+                                        <span class="badge bg-light-warning text-warning fw-bolder ms-2 rounded-pill fs-8">{{ $unassignedPsbCount }}</span>
+                                    @endif
+                                </a>
                             </li>
                             @endcan
                             @can('Manage Kelulusan Santri')
@@ -342,29 +421,13 @@
                             @endcan
                             <!--end::Tab Semester-->
 
-                            <!--begin::Tab Study-->
-                            @can('Manage Mata Pelajaran')
-                            <div class="tab-pane fade @if($activeTab == 'study') show active @endif" id="tab-study" role="tabpanel">
-                                <div class="d-flex align-items-center justify-content-between mb-5">
-                                    <x-text.h2>Data Mata Pelajaran</x-text.h2>
-                                    <x-action.create name="Mata Pelajaran" action="{{ route('study.create') }}" />
-                                </div>
-                                <div class="table-responsive">
-                                    <table id="table-study" class="table table-striped border rounded gy-5 gs-7 w-100">
-                                        <thead>
-                                            <tr class="fw-bolder fs-6 text-gray-800 border-bottom border-gray-200">
-                                                <th width="5%">No</th>
-                                                <th>Mata Pelajaran</th>
-                                                <th>KKM</th>
-                                                <th class="text-center min-w-100px">Aksi</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody></tbody>
-                                    </table>
-                                </div>
+                            <!--begin::Tab PSB-->
+                            @can('Manage PPDB')
+                            <div class="tab-pane fade @if($activeTab == 'psb') show active @endif" id="tab-psb" role="tabpanel">
+                                @include('admins.academic.partials.psb-tab')
                             </div>
                             @endcan
-                            <!--end::Tab Study-->
+                            <!--end::Tab PSB-->
 
                             <!--begin::Tab Migrasi Siswa-->
                             @can('Manage Kenaikan Kelas')
@@ -385,6 +448,14 @@
                                             <li class="nav-item" role="presentation">
                                                 <button class="nav-link fw-bolder px-5 py-3 rounded-pill text-gray-700 bg-light btn-subtab-migration" id="subtab_promotion" data-type="promotion" type="button" style="transition: all 0.2s ease;">
                                                     <i class="fa-solid fa-graduation-cap me-2"></i> Kenaikan Kelas <span class="fs-8 opacity-75 fw-normal">(Promosi / Tahun Ajaran Baru)</span>
+                                                </button>
+                                            </li>
+                                            <li class="nav-item" role="presentation">
+                                                <button class="nav-link fw-bolder px-5 py-3 rounded-pill text-gray-700 bg-light btn-subtab-migration" id="subtab_new_student" data-type="new_student" type="button" style="transition: all 0.2s ease;">
+                                                    <i class="fa-solid fa-user-plus me-2"></i> Plotting Siswa Baru (PSB)
+                                                    @if (($unassignedPsbCount ?? 0) > 0)
+                                                        <span class="badge bg-warning text-dark ms-2 rounded-pill">{{ $unassignedPsbCount }}</span>
+                                                    @endif
                                                 </button>
                                             </li>
                                         </ul>
@@ -412,7 +483,7 @@
                                                     @endforeach
                                                 </select>
                                             </div>
-                                            <div class="col-lg-2 col-md-6 dropdown">
+                                            <div class="col-lg-2 col-md-6 dropdown" id="col_current_classroom_picker">
                                                 <label class="d-block mb-2 fw-bold" style="font-size: 12px; color: #334155; letter-spacing: -0.01em; text-transform: none;">Kelas Saat Ini</label>
                                                 <input type="hidden" name="classroom_id" id="filter_classroom_id">
                                                 
@@ -727,6 +798,24 @@
                     $aySelect.append('<option value="">Belum ada Tahun Ajaran Aktif</option>').prop('disabled', true);
                     $('#btn_change_classroom').prop('disabled', true);
                 }
+            } else if (mode === 'new_student') {
+                // Mode Plotting Siswa Baru (PSB): TA Berikutnya (default jika ada) & TA Aktif
+                var hasAnyAy = false;
+                if (nextAY) {
+                    $aySelect.append('<option value="' + nextAY.id + '" selected>' + nextAY.name + ' (TA Berikutnya)</option>');
+                    hasAnyAy = true;
+                }
+                if (activeAY) {
+                    var selectedAttr = !nextAY ? ' selected' : '';
+                    $aySelect.append('<option value="' + activeAY.id + '"' + selectedAttr + '>' + activeAY.name + ' (TA Aktif)</option>');
+                    hasAnyAy = true;
+                }
+                if (hasAnyAy) {
+                    $aySelect.prop('disabled', false);
+                } else {
+                    $aySelect.append('<option value="">Belum ada Tahun Ajaran</option>').prop('disabled', true);
+                    $('#btn_change_classroom').prop('disabled', true);
+                }
             } else {
                 // Mode Kenaikan Kelas (Promosi): HANYA TAHUN AJARAN BERIKUTNYA
                 if (nextAY) {
@@ -769,24 +858,37 @@
             $('#label_selected_target_classroom').text('Pilih Kelas Tujuan').removeClass('text-gray-900 fw-bolder').addClass('text-muted');
             $('#col1_class_list, #col2_class_list, #col3_class_list').empty();
 
-            if (!selectedCurrentClassId || !currentSchoolClassrooms || currentSchoolClassrooms.length === 0) {
+            if (!currentSchoolClassrooms || currentSchoolClassrooms.length === 0) {
                 $('#btn_trigger_target_classroom').prop('disabled', true);
-                $('#col1_class_list, #col2_class_list, #col3_class_list').html('<span class="text-muted fs-8 italic text-center py-3">Pilih kelas saat ini</span>');
+                var emptyPrompt = mode === 'new_student' ? 'Pilih UPT / Pendidikan' : 'Pilih kelas saat ini';
+                $('#col1_class_list, #col2_class_list, #col3_class_list').html('<span class="text-muted fs-8 italic text-center py-3">' + emptyPrompt + '</span>');
                 return;
             }
 
-            var selectedClass = currentSchoolClassrooms.find(function(c) { return c.id == selectedCurrentClassId; });
-            if (!selectedClass) {
-                $('#btn_trigger_target_classroom').prop('disabled', true);
-                $('#col1_class_list, #col2_class_list, #col3_class_list').html('<span class="text-muted fs-8 italic text-center py-3">Pilih kelas saat ini</span>');
-                return;
-            }
+            var currentLevel = null;
+            if (mode !== 'new_student') {
+                if (!selectedCurrentClassId) {
+                    $('#btn_trigger_target_classroom').prop('disabled', true);
+                    $('#col1_class_list, #col2_class_list, #col3_class_list').html('<span class="text-muted fs-8 italic text-center py-3">Pilih kelas saat ini</span>');
+                    return;
+                }
 
-            var currentLevel = extractClassLevel(selectedClass.name);
+                var selectedClass = currentSchoolClassrooms.find(function(c) { return c.id == selectedCurrentClassId; });
+                if (!selectedClass) {
+                    $('#btn_trigger_target_classroom').prop('disabled', true);
+                    $('#col1_class_list, #col2_class_list, #col3_class_list').html('<span class="text-muted fs-8 italic text-center py-3">Pilih kelas saat ini</span>');
+                    return;
+                }
+
+                currentLevel = extractClassLevel(selectedClass.name);
+            }
 
             if (mode === 'transfer') {
                 $('#label_target_classroom').text('Kelas Tujuan');
                 $('#target_class_mode_badge').text('Mode Pindah Kelas');
+            } else if (mode === 'new_student') {
+                $('#label_target_classroom').text('Kelas Tujuan (Plotting PSB)');
+                $('#target_class_mode_badge').text('Plotting Siswa Baru');
             } else {
                 $('#label_target_classroom').text('Kelas Tujuan (Kenaikan Kelas)');
                 $('#target_class_mode_badge').text('Mode Kenaikan Kelas');
@@ -819,10 +921,13 @@
 
             $.each(currentSchoolClassrooms, function(index, cls) {
                 var clsLevel = extractClassLevel(cls.name);
-                var isCurrent = (cls.id == selectedCurrentClassId);
+                var isCurrent = (mode !== 'new_student') && (cls.id == selectedCurrentClassId);
 
                 var isSelectable = false;
-                if (mode === 'transfer') {
+                if (mode === 'new_student') {
+                    // Mode Plotting Siswa Baru: Semua kelas pada UPT terpilih dapat dipilih
+                    isSelectable = true;
+                } else if (mode === 'transfer') {
                     // Mode Pindah Kelas: Boleh ke semua kelas kecuali kelas yang sedang dipilih
                     if (!isCurrent) {
                         isSelectable = true;
@@ -995,6 +1100,9 @@
 
                     if (currentSchoolClassrooms.length > 0) {
                         renderCurrentClassroomOptions();
+                        if ($('#input_migration_type').val() === 'new_student') {
+                            updateTargetClassroomOptions();
+                        }
                     } else {
                         $('#col1_current_class_list, #col2_current_class_list, #col3_current_class_list').html('<span class="text-muted fs-9 italic text-center py-2">- Tidak ada -</span>');
                     }
@@ -1234,37 +1342,30 @@
             });
             @endcan
 
-            // -------------------- Tab 4: Study --------------------
-            @can('Manage Mata Pelajaran')
-            $('#table-study').DataTable({
-                ordering: false,
-                processing: true,
-                serverSide: true,
-                responsive: true,
-                ajax: "{{ route('study.index') }}",
-                language: {
-                    paginate: {
-                        next: "<i class='fa fa-angle-right'></i>",
-                        previous: "<i class='fa fa-angle-left'></i>"
-                    },
-                    loadingRecords: "Memuat...",
-                    processing: "Memproses...",
-                },
-                columns: [
-                    {
-                        data: null,
-                        sortable: false,
-                        searchable: false,
-                        render: function(data, type, row, meta) {
-                            return meta.row + meta.settings._iDisplayStart + 1;
-                        }
-                    },
-                    { data: 'name', name: 'name' },
-                    { data: 'kkm', name: 'kkm' },
-                    { data: 'action', name: 'action' }
-                ]
+            // -------------------- Tab 4: PSB Expandable Detail Panel --------------------
+            $(document).on('click', '.psb-row', function(e) {
+                if ($(e.target).closest('a').length) return;
+                var targetId = $(this).data('target');
+                if (!targetId) return;
+                var $detailRow = $('#' + targetId);
+                if (!$detailRow.length) return;
+
+                var isOpening = $detailRow.hasClass('d-none');
+                $detailRow.toggleClass('d-none', !isOpening);
+                $(this).toggleClass('is-expanded', isOpening).attr('aria-expanded', isOpening ? 'true' : 'false');
+                $(this).find('.btn-psb-expand').attr('aria-expanded', isOpening ? 'true' : 'false');
             });
-            @endcan
+
+            // Quick jump from PSB tab banner to Migrasi Siswa -> Plotting Siswa Baru (PSB)
+            $('#btn_jump_to_psb_plotting').on('click', function() {
+                var navTab = document.getElementById('nav_tab_grade_promotion');
+                if (navTab && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+                    new bootstrap.Tab(navTab).show();
+                } else {
+                    $('#nav_tab_grade_promotion').trigger('click');
+                }
+                $('#subtab_new_student').trigger('click');
+            });
 
             // -------------------- Tab 5: Migrasi Siswa --------------------
             @can('Manage Kenaikan Kelas')
@@ -1289,6 +1390,7 @@
                             data: function(d) {
                                 d.school_id = $('#filter_school_id').val();
                                 d.classroom_id = $('#filter_classroom_id').val();
+                                d.migration_type = $('#input_migration_type').val();
                             }
                         },
                         drawCallback: function() {
@@ -1378,15 +1480,28 @@
                 $('#input_migration_type').val(mode);
 
                 if (mode === 'transfer') {
+                    $('#col_current_classroom_picker').removeClass('d-none');
                     $('#btn_change_label').text('Proses Pindah');
                     $('#btn_change_classroom i').attr('class', 'fa-solid fa-paper-plane me-1');
+                } else if (mode === 'new_student') {
+                    $('#col_current_classroom_picker').addClass('d-none');
+                    $('#filter_classroom_id').val('');
+                    $('#btn_change_label').text('Proses Plotting');
+                    $('#btn_change_classroom i').attr('class', 'fa-solid fa-user-plus me-1');
                 } else {
+                    $('#col_current_classroom_picker').removeClass('d-none');
                     $('#btn_change_label').text('Proses Kenaikan');
                     $('#btn_change_classroom i').attr('class', 'fa-solid fa-graduation-cap me-1');
                 }
 
+                selectedStudentIds.clear();
+                updateSelectedCounter();
                 updateTargetClassroomOptions();
                 updateAcademicYearOptions();
+
+                if (mode === 'new_student' || $('#filter_school_id').val()) {
+                    searchPromotion();
+                }
             });
 
             // Initial load of Academic Year Options
@@ -1478,7 +1593,9 @@
                     $('#btn_trigger_target_classroom').prop('disabled', true);
                     $('#col1_class_list, #col2_class_list, #col3_class_list').html('<span class="text-muted fs-8 italic text-center py-3">Pilih kelas saat ini</span>');
                     currentSchoolClassrooms = [];
-                    if ($.fn.DataTable.isDataTable('#table-grade-promotion')) {
+                    if ($('#input_migration_type').val() === 'new_student') {
+                        searchPromotion();
+                    } else if ($.fn.DataTable.isDataTable('#table-grade-promotion')) {
                         tablePromotion.destroy();
                         $('#table-grade-promotion tbody').empty();
                     }

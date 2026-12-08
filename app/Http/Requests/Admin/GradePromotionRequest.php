@@ -22,7 +22,7 @@ class GradePromotionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'migration_type' => ['required', 'in:transfer,promotion'],
+            'migration_type' => ['required', 'in:transfer,promotion,new_student'],
             'student_ids' => ['required', 'array', 'min:1'],
             'student_ids.*' => ['required', 'uuid', 'exists:students,id'],
             'new_classroom_id' => ['required', 'uuid', 'exists:classrooms,id'],
@@ -36,7 +36,7 @@ class GradePromotionRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'migration_type.required' => 'Jenis migrasi wajib dipilih (Pindah Kelas atau Kenaikan Kelas).',
+            'migration_type.required' => 'Jenis migrasi wajib dipilih (Pindah Kelas, Kenaikan Kelas, atau Plotting Siswa Baru).',
             'migration_type.in' => 'Jenis migrasi tidak valid.',
             'student_ids.required' => 'Pilih setidaknya satu siswa untuk dipindahkan.',
             'student_ids.array' => 'Format data siswa tidak valid.',

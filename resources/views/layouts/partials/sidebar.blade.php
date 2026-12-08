@@ -153,6 +153,17 @@
                             return $currentUser && method_exists($currentUser, 'isSuperAdmin') && $currentUser->isSuperAdmin();
                         }
 
+                        // Pindahkan UI PSB/PPDB ke Tab PSB pada Modul Akademik (hilangkan dari sidebar Master Data untuk semua role termasuk Super Admin)
+                        $subPath = trim((string) parse_url((string) ($sub->url ?? ''), PHP_URL_PATH), '/');
+                        $subNameLower = strtolower(trim((string) ($sub->name ?? '')));
+                        if (
+                            in_array($subPath, ['ppdb', 'psb'], true)
+                            || str_contains($subNameLower, 'data ppdb')
+                            || str_contains($subNameLower, 'manajemen psb')
+                        ) {
+                            return false;
+                        }
+
                         if ($currentUser->isSuperAdmin()) {
                             return true;
                         }
