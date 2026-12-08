@@ -104,6 +104,11 @@ class PpdbViewSyncedRegistrationsTest extends TestCase
             'payment_status' => 'PAID',
             'name' => 'SISWANTO SENOPATI',
             'gender' => 'L',
+            'child_order' => 2,
+            'height_cm' => 165,
+            'weight_kg' => 52,
+            'father_name' => 'Bapak Siswanto',
+            'mother_name' => 'Ibu Siswanto',
             'origin_school' => 'SMP Negeri 1 Semarang',
             'parent_phone' => '081225129109',
         ]);
@@ -208,9 +213,34 @@ class PpdbViewSyncedRegistrationsTest extends TestCase
             $table->string('status')->default('PENDING');
             $table->string('payment_status')->default('UNPAID');
             $table->string('name');
+            $table->string('nisn')->nullable();
+            $table->string('nik')->nullable();
+            $table->string('birth_place')->nullable();
+            $table->date('birth_date')->nullable();
             $table->string('gender')->nullable();
+            $table->integer('child_order')->nullable();
+            $table->integer('height_cm')->nullable();
+            $table->integer('weight_kg')->nullable();
+            $table->string('address_street')->nullable();
+            $table->string('rt')->nullable();
+            $table->string('rw')->nullable();
+            $table->string('village')->nullable();
+            $table->string('district')->nullable();
+            $table->string('city')->nullable();
+            $table->string('postal_code')->nullable();
+            $table->string('kk_number')->nullable();
+            $table->string('father_name')->nullable();
+            $table->string('father_job')->nullable();
+            $table->string('mother_name')->nullable();
+            $table->string('mother_job')->nullable();
             $table->string('origin_school')->nullable();
             $table->string('parent_phone')->nullable();
+            $table->boolean('is_mdti_member')->default(false);
+            $table->string('mdti_branch')->nullable();
+            $table->string('mdti_group')->nullable();
+            $table->string('kta')->nullable();
+            $table->string('family_card_file')->nullable();
+            $table->string('birth_certificate_file')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -259,56 +289,76 @@ class PpdbViewSyncedRegistrationsTest extends TestCase
             $table->unsignedBigInteger('permission_id');
             $table->unsignedBigInteger('role_id');
         });
+
+        Schema::create('menu_navigations', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->string('name')->nullable();
+            $table->string('url')->nullable();
+            $table->string('icon')->nullable();
+            $table->string('permission')->nullable();
+            $table->integer('order')->default(0);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('sub_menu_navigations', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->uuid('menu_navigation_id')->nullable();
+            $table->string('name')->nullable();
+            $table->string('url')->nullable();
+            $table->string('permission')->nullable();
+            $table->integer('order')->default(0);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+            $table->softDeletes();
+        });
     }
 
-    public function test_ppdb_show_ajax_returns_synced_registrations_across_academic_years_and_links_to_psb_detail(): void
+    public function test_legacy_ppdb_routes_redirect_to_unified_psb_page(): void
+    {
+        $this->actingAs($this->admin)
+            ->get(route('ppdb.index'))
+            ->assertRedirect(route('psb.index'));
+
+        $this->actingAs($this->admin)
+            ->get(route('ppdb.show', $this->legacyPpdbCard->id))
+            ->assertRedirect(route('psb.index', ['school_id' => $this->maSchool->id]));
+    }
+
+    public function test_dedicated_detail_routes_redirect_to_psb_with_expand_param(): void
+    {
+        $expected = route('psb.index', [
+            'search' => $this->syncedRegistration->registration_code,
+            'expand' => $this->syncedRegistration->id,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('psb.show', $this->syncedRegistration->id))
+            ->assertRedirect($expected);
+
+        $this->actingAs($this->admin)
+            ->get(route('ppdb-registration.show', $this->syncedRegistration->id))
+            ->assertRedirect($expected);
+    }
+
+    public function test_psb_index_renders_expandable_detail_panel_and_supports_school_id_filter(): void
     {
         $response = $this->actingAs($this->admin)
-            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
-            ->getJson(route('ppdb.show', $this->legacyPpdbCard->id));
+            ->get(route('psb.index', [
+                'school_id' => $this->maSchool->id,
+                'expand' => $this->syncedRegistration->id,
+            ]));
 
         $response->assertStatus(200)
-            ->assertJsonPath('recordsTotal', 1)
-            ->assertJsonPath('data.0.no_reg', 'REG-2026-MRJ7F')
-            ->assertJsonPath('data.0.student_name', 'SISWANTO SENOPATI')
-            ->assertJsonPath('data.0.gender', 'Laki-laki')
-            ->assertJsonPath('data.0.origin_school', 'SMP Negeri 1 Semarang')
-            ->assertJsonPath('data.0.academic_year', '2026/2027')
-            ->assertJsonPath('data.0.track_name', 'Jalur Jamaah');
-
-        $actionHtml = $response->json('data.0.action');
-        $this->assertStringContainsString(route('psb.show', $this->syncedRegistration->id), $actionHtml);
-        $this->assertStringContainsString('Diterima', $response->json('data.0.translated_status'));
-    }
-
-    public function test_ppdb_show_ajax_filters_by_academic_year_id(): void
-    {
-        $emptyResponse = $this->actingAs($this->admin)
-            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
-            ->getJson(route('ppdb.show', [
-                'ppdb' => $this->legacyPpdbCard->id,
-                'academic_year_id' => $this->year2025->id,
-            ]));
-
-        $emptyResponse->assertStatus(200)
-            ->assertJsonPath('recordsTotal', 0);
-
-        $matchedResponse = $this->actingAs($this->admin)
-            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
-            ->getJson(route('ppdb.show', [
-                'ppdb' => $this->legacyPpdbCard->id,
-                'academic_year_id' => $this->year2026->id,
-            ]));
-
-        $matchedResponse->assertStatus(200)
-            ->assertJsonPath('recordsTotal', 1);
-    }
-
-    public function test_legacy_ppdb_registration_show_redirects_to_modern_psb_detail(): void
-    {
-        $response = $this->actingAs($this->admin)
-            ->get(route('ppdb-registration.show', $this->syncedRegistration->id));
-
-        $response->assertRedirect(route('psb.show', $this->syncedRegistration->id));
+            ->assertSee('REG-2026-MRJ7F')
+            ->assertSee('SISWANTO SENOPATI')
+            ->assertSee('detail-' . $this->syncedRegistration->id)
+            ->assertSee('Anak ke-2')
+            ->assertSee('165 cm')
+            ->assertSee('52 kg')
+            ->assertSee('Bapak Siswanto')
+            ->assertSee('Ibu Siswanto')
+            ->assertSee('https://wa.me/6281225129109');
     }
 }

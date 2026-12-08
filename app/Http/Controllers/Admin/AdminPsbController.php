@@ -38,8 +38,13 @@ class AdminPsbController extends Controller
             });
         }
 
-        // Filter by School Level (SMP/MA)
-        if ($request->filled('school_level')) {
+        // Filter by School ID (preferred dynamic filter)
+        if ($request->filled('school_id')) {
+            $query->whereHas('track', function ($q) use ($request) {
+                $q->where('school_id', $request->school_id);
+            });
+        } elseif ($request->filled('school_level')) {
+            // Backward compatibility for legacy school_level query param
             $query->whereHas('track.school', function ($q) use ($request) {
                 $q->where('type', $request->school_level);
             });
@@ -94,47 +99,30 @@ class AdminPsbController extends Controller
             'rejected' => PpdbRegistration::where('status', 'REJECTED')->count(),
         ];
 
+        $expandId = $request->query('expand');
+
         return view('admins.psb.index', compact(
             'registrations',
             'academicYears',
             'schools',
             'trackTypes',
             'statuses',
-            'stats'
+            'stats',
+            'expandId'
         ));
     }
 
     /**
-     * Display the specified registration detail.
-     * Includes KTA verification data for Jamaah track.
+     * Redirect dedicated detail route to unified /psb expandable panel.
      */
     public function show($id)
     {
-        $registration = PpdbRegistration::with([
-            'user',
-            'track.school',
-            'track.ppdbWave.academicYear'
-        ])->findOrFail($id);
+        $registration = PpdbRegistration::findOrFail($id);
 
-        // Additional data for Jamaah track verification
-        $ktaData = null;
-        if ($registration->track && $registration->track->registration_type === PpdbTrack::TYPE_JAMAAH) {
-            $user = $registration->user;
-            if ($user) {
-                $ktaData = [
-                    'kta_image_path' => $user->kta ?? null,
-                    'status' => $user->status ?? 'PENDING',
-                    'member_branch' => $user->member_branch ?? null,
-                    'member_group' => $user->member_group ?? null,
-                ];
-            }
-        }
-
-        // Check if this is an Alumni track (for displaying auto-verified badge)
-        $isAlumniTrack = $registration->track &&
-            $registration->track->registration_type === PpdbTrack::TYPE_ALUMNI;
-
-        return view('admins.psb.show', compact('registration', 'ktaData', 'isAlumniTrack'));
+        return redirect()->route('psb.index', [
+            'search' => $registration->registration_code,
+            'expand' => $registration->id,
+        ]);
     }
 
     /**
