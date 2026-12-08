@@ -169,7 +169,7 @@
     <div class="table-responsive">
         <table class="table align-middle table-row-dashed psb-table w-100">
             <thead>
-                <tr class="text-start text-slate-600 fw-bolder fs-7 text-uppercase gs-0">
+                <tr class="text-start text-slate-600 fw-bolder fs-7 text-uppercase">
                     <th>Info Pendaftaran</th>
                     <th>Calon Santri</th>
                     <th>Jalur &amp; Unit</th>
