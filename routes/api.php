@@ -23,6 +23,11 @@ use App\Http\Controllers\Api\V1\StudentCounselingScoreController;
 // Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 //     return $request->user();
 // });
+// PSB Standalone -> Master App Sync Receiver (validates X-API-KEY with HTTP 401)
+Route::post('v1/psb/registrations/sync', [\App\Http\Controllers\Api\V1\PsbSyncReceiverController::class, 'sync'])
+    ->middleware('throttle:60,1')
+    ->name('api.v1.psb.registrations.sync');
+
 Route::group(['prefix' => 'v1', 'middleware' => 'validate_api_key'], function () {
     // Route::get('/help', [HelpController::class, 'index']); //help
 

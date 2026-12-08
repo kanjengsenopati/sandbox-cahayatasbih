@@ -41,4 +41,8 @@ return [
         'vapid_public_key' => env('VITE_FIREBASE_VAPID_PUBLIC_KEY'),
     ],
 
+    'psb' => [
+        'api_key' => env('PSB_SYNC_API_KEY', env('API_KEY')),
+    ],
+
 ];
