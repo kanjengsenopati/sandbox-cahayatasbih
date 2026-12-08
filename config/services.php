@@ -45,4 +45,8 @@ return [
         'sheets_webapp_url' => env('GOOGLE_SHEETS_WEBAPP_URL'),
     ],
 
+    'psb' => [
+        'api_key' => env('PSB_SYNC_API_KEY', env('API_KEY')),
+    ],
+
 ];

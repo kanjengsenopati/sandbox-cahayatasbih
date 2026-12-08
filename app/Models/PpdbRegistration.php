@@ -29,6 +29,9 @@ class PpdbRegistration extends Model
         'birth_place',
         'birth_date',
         'gender',
+        'child_order',
+        'height_cm',
+        'weight_kg',
         'student_phone',
         'student_email',
         'address_street',
@@ -60,6 +63,14 @@ class PpdbRegistration extends Model
         'ambition',
         'motivation',
         'kta',
+        'family_card_file',
+        'birth_certificate_file',
+    ];
+
+    protected $casts = [
+        'child_order' => 'integer',
+        'height_cm' => 'integer',
+        'weight_kg' => 'integer',
     ];
 
     protected $appends = [
