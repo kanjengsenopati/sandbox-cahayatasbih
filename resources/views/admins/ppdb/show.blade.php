@@ -52,16 +52,21 @@
 
             <div class="card">
                 <!--begin::Card header-->
-                <div class="card-header d-flex align-items-center justify-content-between border-0 pt-6">
+                <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-3 border-0 pt-6">
                     <!--begin::Card title-->
                     <div class="card-title">
-                        <h3 class="text-dark">Peserta PPDB {{ $ppdb->name ?? '' }}</h3>
+                        <h3 class="text-dark mb-0">Peserta PPDB {{ $ppdb->name ?? '' }}</h3>
                     </div>
-                    <div class="">
-                        {{-- <a type="a" class="btn btn-sm btn-primary" id="btn_add_permission"
-                            href="{{ route('ppdb.create') }}">+
-                            PPDB</a> --}}
-                        <!--end::Primary button-->
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <select id="filter-academic-year" class="form-select form-select-sm form-select-solid w-200px">
+                            <option value="">Semua Tahun Ajaran</option>
+                            @foreach ($academicYears ?? [] as $year)
+                                <option value="{{ $year->id }}">{{ $year->name }}</option>
+                            @endforeach
+                        </select>
+                        <a href="{{ route('psb.index') }}" class="btn btn-sm btn-light-primary">
+                            <i class="fas fa-external-link-alt me-1"></i> Manajemen PSB
+                        </a>
                     </div>
                     <!--end::Card title-->
                 </div>
@@ -78,8 +83,10 @@
                                     <th>Nama Siswa</th>
                                     <th>Jenis Kelamin</th>
                                     <th>Asal Sekolah</th>
+                                    <th>Tahun Ajaran</th>
+                                    <th>Jalur</th>
                                     <th>Status</th>
-                                    <th class="text-center min-w-100px" style="width: 22%">Aksi</th>
+                                    <th class="text-center min-w-100px" style="width: 15%">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody class="text-gray-600 fw-bold"></tbody>
@@ -103,7 +110,12 @@
             ordering: false,
             processing: true,
             serverSide: true,
-            ajax: "{{ route('ppdb.show', $ppdb->id) }}",
+            ajax: {
+                url: "{{ route('ppdb.show', $ppdb->id) }}",
+                data: function(d) {
+                    d.academic_year_id = $('#filter-academic-year').val();
+                }
+            },
             language: {
                 "paginate": {
                     "next": "<i class='fa fa-angle-right'></i>",
@@ -121,32 +133,48 @@
                     }
                 },
                 {
-                data: 'no_reg',
-                name: 'no_reg'
+                    data: 'no_reg',
+                    name: 'no_reg'
                 },
                 {
-                data: 'student_name',
-                name: 'student_name'
+                    data: 'student_name',
+                    name: 'student_name'
                 },
                 {
                     data: 'gender',
-                    data: 'gender'
+                    name: 'gender',
+                    searchable: false
                 },
                 {
                     data: 'origin_school',
                     name: 'origin_school'
                 },
                 {
-                data: 'translated_status',
-                name: 'translated_status'
+                    data: 'academic_year',
+                    name: 'academic_year',
+                    searchable: false
+                },
+                {
+                    data: 'track_name',
+                    name: 'track_name',
+                    searchable: false
+                },
+                {
+                    data: 'translated_status',
+                    name: 'translated_status',
+                    searchable: false
                 },
                 {
                     data: 'action',
                     name: 'action',
-                    orderable: true,
-                    searchable: true
+                    orderable: false,
+                    searchable: false
                 },
             ]
+        });
+
+        $('#filter-academic-year').on('change', function() {
+            tablePPdbType.ajax.reload();
         });
     });
 </script>

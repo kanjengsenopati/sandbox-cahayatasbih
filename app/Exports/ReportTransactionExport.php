@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use Carbon\Carbon;
+use App\Models\BillType;
 use App\Models\Transaction;
 use App\Models\TransactionDetail;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -24,6 +25,12 @@ use Generator;
 class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumnWidths, WithMapping, WithColumnFormatting, WithTitle, WithCustomStartCell, WithStyles
 {
     use CanonicalBillTypeTrait;
+
+    /**
+     * Format Accounting Excel: simbol Rp rata kiri, nominal rata kanan, nilai 0 tampil sebagai "Rp   0".
+     */
+    public const ACCOUNTING_IDR_FORMAT = '_("Rp"* #,##0_);_("Rp"* (#,##0);_("Rp"* "0"_);_(@_)';
+
     private $rowNumber = 0;
     private ?array $memoizedScopedSchoolIds = null;
     private ?\Illuminate\Support\Collection $memoizedAllowedBillItemIds = null;
@@ -235,11 +242,10 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
             $allDetails = $allDetails->merge($details);
         }
 
-        // Tentukan teks kolom Item Tagihan
+        // Tentukan teks kolom Item Tagihan (sertakan periode bulan untuk tagihan bulanan)
         $itemTagihan = '-';
         if ($firstTx->type === Transaction::TYPE_BILL) {
-            $names = $allDetails->map(fn($d) => $d->bill?->billType?->name)->filter()->unique()->values();
-            $itemTagihan = $names->isNotEmpty() ? $names->implode(', ') : ($filterTagihan ?: '-');
+            $itemTagihan = $this->formatItemTagihan($allDetails, $filterTagihan ?: '-');
         } elseif ($firstTx->type === Transaction::TYPE_SALDO) {
             $itemTagihan = 'Saldo';
         } elseif ($firstTx->type === Transaction::TYPE_SAVING) {
@@ -254,7 +260,7 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
             $firstTx->student?->classroom?->school?->name ?? '-',
             $this->getTransactionTypeBadge($firstTx->type),
             $itemTagihan,
-            'Rp ' . number_format($totalNominal, 0, ',', '.'),
+            (int) $totalNominal,
             $lastTx->paymentMethod?->name ?? '-',
             $lastTx->admin?->name ?? '-',
         ];
@@ -262,6 +268,60 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
         $monthlyColumns = $this->getMonthlyBreakdown($transactions, $filterTagihan, $matchedIds, $allowedBillItemIdsArray);
 
         return array_merge($baseRow, $monthlyColumns);
+    }
+
+    /**
+     * Format teks kolom Item Tagihan dengan menyertakan periode bulan untuk tagihan bulanan (MONTHLY).
+     * Contoh:
+     * - SYAHRIAH MA (Januari 2027)
+     * - SYAHRIAH MA (Januari 2027, Februari 2027)
+     * - BIAYA APLIKASI CT - MA, SYAHRIAH MA (Januari 2027)
+     */
+    private function formatItemTagihan($details, string $fallback = '-'): string
+    {
+        $grouped = [];
+
+        foreach ($details as $detail) {
+            $bill = $detail->bill;
+            $billType = $bill?->billType;
+            $name = $billType?->name;
+
+            if (empty($name)) {
+                continue;
+            }
+
+            if (!isset($grouped[$name])) {
+                $grouped[$name] = [];
+            }
+
+            if ($billType->type === BillType::TYPE_MONTHLY && !empty($bill?->month)) {
+                $monthNum = (int) $bill->month;
+                $monthName = $bill->translated_month;
+
+                if (!empty($monthName)) {
+                    $yearNum = (int) ($bill->year ?? 0);
+                    $label = $yearNum > 0 ? "{$monthName} {$yearNum}" : $monthName;
+                    $sortKey = sprintf('%04d-%02d', $yearNum, $monthNum);
+                    $grouped[$name][$sortKey] = $label;
+                }
+            }
+        }
+
+        if (empty($grouped)) {
+            return $fallback;
+        }
+
+        $parts = [];
+        foreach ($grouped as $name => $periods) {
+            if (!empty($periods)) {
+                ksort($periods);
+                $parts[] = $name . ' (' . implode(', ', array_values($periods)) . ')';
+            } else {
+                $parts[] = $name;
+            }
+        }
+
+        return implode(', ', $parts);
     }
 
     private function getTransactionTypeBadge($type): string
@@ -341,7 +401,7 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
         }
 
         return array_map(function ($amount) {
-            return 'Rp ' . number_format($amount, 0, ',', '.');
+            return (int) $amount;
         }, $monthlyTotals);
     }
 
@@ -409,7 +469,21 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
 
     public function columnFormats(): array
     {
-        return [];
+        return [
+            'H' => self::ACCOUNTING_IDR_FORMAT,
+            'K' => self::ACCOUNTING_IDR_FORMAT,
+            'L' => self::ACCOUNTING_IDR_FORMAT,
+            'M' => self::ACCOUNTING_IDR_FORMAT,
+            'N' => self::ACCOUNTING_IDR_FORMAT,
+            'O' => self::ACCOUNTING_IDR_FORMAT,
+            'P' => self::ACCOUNTING_IDR_FORMAT,
+            'Q' => self::ACCOUNTING_IDR_FORMAT,
+            'R' => self::ACCOUNTING_IDR_FORMAT,
+            'S' => self::ACCOUNTING_IDR_FORMAT,
+            'T' => self::ACCOUNTING_IDR_FORMAT,
+            'U' => self::ACCOUNTING_IDR_FORMAT,
+            'V' => self::ACCOUNTING_IDR_FORMAT,
+        ];
     }
 
     public function columnWidths(): array
@@ -421,7 +495,7 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
             'D' => 16,  // Kelas
             'E' => 20,  // UPT
             'F' => 16,  // Jenis Transaksi
-            'G' => 30,  // Item Tagihan
+            'G' => 38,  // Item Tagihan (lega untuk nama tagihan + periode bulan)
             'H' => 18,  // Nominal
             'I' => 18,  // Metode Pembayaran
             'J' => 22,  // Petugas
@@ -499,7 +573,22 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
                 ],
             ]);
             $sheet->getStyle("A2:A{$highestRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            // Format Accounting Excel ("Rp" rata kiri, nominal rata kanan) bekerja optimal pada alignment General
+            $sheet->getStyle("H2:H{$highestRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_GENERAL);
+            $sheet->getStyle("K2:V{$highestRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_GENERAL);
         }
+    }
+
+    private function formatRowCurrencyForTextExport(array $mapped): array
+    {
+        $currencyColumnIndexes = array_merge([7], range(10, 21));
+        foreach ($currencyColumnIndexes as $idx) {
+            if (isset($mapped[$idx]) && is_numeric($mapped[$idx])) {
+                $mapped[$idx] = 'Rp ' . number_format((int) $mapped[$idx], 0, ',', '.');
+            }
+        }
+
+        return $mapped;
     }
 
     public function generateDataArray(): array
@@ -508,7 +597,7 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
         $rows[] = $this->headings();
 
         foreach ($this->generator() as $groupedTransactions) {
-            $rows[] = $this->map($groupedTransactions);
+            $rows[] = $this->formatRowCurrencyForTextExport($this->map($groupedTransactions));
         }
 
         return [
@@ -528,7 +617,7 @@ class ReportTransactionExport implements FromGenerator, WithHeadings, WithColumn
         $tsvLines[] = implode("\t", $cleanHeadings);
 
         foreach ($this->generator() as $groupedTransactions) {
-            $mapped = $this->map($groupedTransactions);
+            $mapped = $this->formatRowCurrencyForTextExport($this->map($groupedTransactions));
             $cleanCells = array_map(function ($cell) {
                 return str_replace(["\t", "\r", "\n"], ' ', (string) $cell);
             }, $mapped);

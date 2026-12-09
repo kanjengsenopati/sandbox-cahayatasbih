@@ -40,8 +40,12 @@ class PpdbRegistrationController extends Controller
      */
     public function show(string $id)
     {
-        $ppdbRegistration = PpdbRegistration::with('ppdb')->findOrFail($id);
-        return view('admins.ppdb-registration.show', compact('ppdbRegistration'));
+        $ppdbRegistration = PpdbRegistration::findOrFail($id);
+        return redirect()->route('academic.index', [
+            'tab' => 'psb',
+            'search' => $ppdbRegistration->registration_code,
+            'expand' => $ppdbRegistration->id,
+        ]);
     }
 
     /**
